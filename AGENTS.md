@@ -109,7 +109,7 @@ python3 run.py review                  # http://127.0.0.1:8765 ; --port N to cha
 
 ## 9. Page `/`: labeling
 
-Layout: the segment list with progress and a filter is on the left. The video, timeline, and status message are in the middle. The records of the current segment and the key list are on the right.
+Layout: the segment list with progress and a filter is on the left. The video, timeline, and status message are in the middle. The records of the current segment and the key list are on the right, under a **Review events →** link to `/refine`. The `/refine` page links back with **← Back to labeling**.
 
 Workflow:
 

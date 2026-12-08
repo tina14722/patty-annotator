@@ -14,7 +14,8 @@ aside{background:var(--panel);overflow:auto;padding:12px}
 #side{border-left:1px solid var(--line)}
 h2{font-size:13px;color:var(--dim);margin:14px 0 6px;font-weight:600}
 h2:first-child{margin-top:0}
-a{color:var(--accent)}
+.nav{margin:0 0 12px}
+.nav a{color:var(--accent)}
 #overall{font-size:15px;font-weight:600}
 #bar{height:6px;background:var(--line);border-radius:3px;margin:8px 0 10px;overflow:hidden}
 #bar i{display:block;height:100%;background:var(--accent)}
@@ -71,6 +72,7 @@ td:first-child{width:84px}
   <div id="status" role="status" aria-live="polite"></div>
 </main>
 <aside id="side">
+  <p class="nav"><a href="/">← Back to labeling</a></p>
   <h2>Mark</h2>
   <table>
     <tr><td><kbd>S</kbd></td><td>This frame is the first frame (not after the key frame)</td></tr>
@@ -98,7 +100,6 @@ td:first-child{width:84px}
   <h2>Speed shortcuts</h2>
   <div id="speedkeys"></div>
   <p class="muted">The white diamond is the old key frame. Both the first and the last frame belong to the event.</p>
-  <p><a href="/">Back to the labeling page</a></p>
 </aside>
 <script>
 const $ = id => document.getElementById(id);
