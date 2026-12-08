@@ -24,7 +24,6 @@ select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--
 .seg small{color:var(--dim)}
 .tag{font-size:12px;color:var(--dim);white-space:nowrap}
 .tag.complete{color:var(--insert)}
-.tag.needs_review{color:var(--warn)}
 .tag.in_progress{color:var(--accent)}
 main{display:flex;flex-direction:column;min-width:0;min-height:0;padding:12px;gap:8px}
 #head{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
@@ -63,7 +62,6 @@ td:first-child{width:84px}
   <select id="filter" aria-label="Filter segments">
     <option value="all">All segments</option>
     <option value="todo">Not finished</option>
-    <option value="needs_review">Needs review</option>
     <option value="complete">Finished</option>
     <option value="empty">No events (check for missed labels)</option>
   </select>
@@ -87,8 +85,6 @@ td:first-child{width:84px}
     <tr><td><kbd>R</kbd></td><td>Remove: this frame is the key frame</td></tr>
     <tr><td><kbd>S</kbd></td><td>First frame (after I or R, not after the key frame)</td></tr>
     <tr><td><kbd>E</kbd></td><td>Last frame (after I or R, not before the key frame)</td></tr>
-    <tr><td><kbd>X</kbd></td><td>Neither (add a reason)</td></tr>
-    <tr><td><kbd>?</kbd></td><td>Unclear, flag for review</td></tr>
     <tr><td><kbd>Enter</kbd></td><td>Save (needs S and E)</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Cancel</td></tr>
     <tr><td><kbd>C</kbd></td><td>Add a note to an event</td></tr>
@@ -135,7 +131,7 @@ function renderSpeedKeys() {
 }
 const SPEEDS = [0.25, 0.5, 1, 2, 3, 5, 8, 10];
 const LABEL = {insert: "Insert", remove: "Remove"};
-const STATUS = {pending: "To do", in_progress: "In progress", needs_review: "Needs review", complete: "Finished"};
+const STATUS = {pending: "To do", in_progress: "In progress", complete: "Finished"};
 const SOURCE = {sdsc_candidate: "Candidate", random_background: "Background", whole_case: "Whole case"};
 let S = null, seg = null, frame = 0, playing = false, speed = 1, showBoxes = true;
 let pending = null, confirmSave = "", confirmN = false, noteMode = null, lastTick = 0, carry = 0, lastSaved = 0, drawn = -1;
@@ -203,7 +199,6 @@ function drawTimeline() {
     if (a != null) { tctx.globalAlpha = .45; tctx.fillRect(x(Math.min(a, b)), 2, Math.max(3, x(Math.max(a, b)) - x(Math.min(a, b)) + 1), 30); tctx.globalAlpha = 1; }
     tctx.setLineDash([3, 3]); tctx.strokeStyle = tctx.fillStyle; tctx.strokeRect(x(pending.frame) - 1, 2, 3, 30); tctx.setLineDash([]);
   }
-  for (const e of [...seg.not_events, ...seg.unclear]) { tctx.fillStyle = "#a2a7ad"; tctx.fillRect(x(e.frame), 18, 2, 12); }
   tctx.fillStyle = "#ffffff"; tctx.fillRect(x(frame) - 1, 0, 2, h);
 }
 function seek(f) {
@@ -244,8 +239,6 @@ function showPending() {
 function renderEvents() {
   const rows = [
     ...seg.events.map(e => ({f: e.first ?? e.frame, html: `<span class="${e.label}">${LABEL[e.label]}</span>${e.first != null ? ` <small class="muted">${e.first - seg.start}–${e.last - seg.start} (${e.last - e.first + 1} frames)</small>` : ""}`, note: e.note})),
-    ...seg.not_events.map(e => ({f: e.frame, html: `<span class="muted">Neither</span>`, note: e.note})),
-    ...seg.unclear.map(e => ({f: e.frame, html: `<span class="muted">Unclear</span>`, note: e.note})),
   ].sort((a, b) => a.f - b.f);
   const box = $("events");
   box.replaceChildren();
@@ -261,8 +254,7 @@ function renderEvents() {
 }
 function renderList() {
   const done = S.segments.filter(s => s.status === "complete").length;
-  const flagged = S.segments.filter(s => s.status === "needs_review").length;
-  $("overall").textContent = `Finished ${done} / ${S.segments.length}` + (flagged ? ` · Needs review ${flagged}` : "");
+  $("overall").textContent = `Finished ${done} / ${S.segments.length}`;
   $("bar").firstElementChild.style.width = `${done / S.segments.length * 100}%`;
   const f = $("filter").value;
   const box = $("segs");
@@ -303,28 +295,21 @@ function closeNote() { noteMode = null; $("notebox").classList.remove("on"); $("
 function nextTodo() {
   const i = S.segments.findIndex(s => s.video === seg.video);
   const rest = [...S.segments.slice(i + 1), ...S.segments.slice(0, i)];
-  return rest.find(s => s.status !== "complete" && s.status !== "needs_review");
+  return rest.find(s => s.status !== "complete");
 }
 $("note").addEventListener("keydown", e => {
   e.stopPropagation();
   if (e.isComposing) return;
   if (e.key === "Escape") { closeNote(); if (pending) showPending(); else say("Canceled."); }
   if (e.key !== "Enter") return;
-  const text = $("note").value.trim();
-  if (noteMode === "reason") {
-    if (!text) { say("Please add a reason, for example: only the camera moved.", "warn"); return; }
-    closeNote();
-    act({action: "not_event", key: "X", note: text}, () => say(`Recorded: Neither (${text.replace(/</g, "&lt;")}) at segment frame ${frame - seg.start}.`, "ok"));
-  } else {
-    pending.note = text; closeNote(); showPending();
-  }
+  pending.note = $("note").value.trim(); closeNote(); showPending();
 });
 document.addEventListener("keydown", e => {
   if (!seg || noteMode || e.metaKey || e.ctrlKey || e.altKey) return;
   const c = e.code;
   const wasConfirm = confirmN;
   if (c !== "KeyN") confirmN = false;
-  if (["Space", "ArrowLeft", "ArrowRight", "Slash", "BracketLeft", "BracketRight"].includes(c)) e.preventDefault();
+  if (["Space", "ArrowLeft", "ArrowRight", "BracketLeft", "BracketRight"].includes(c)) e.preventDefault();
   if (c === "Space") { playing = !playing; carry = 0; if (!playing) saveProgress(true); }
   else if (c === "ArrowLeft") { playing = false; seek(frame - (e.shiftKey ? S.fps : 1)); }
   else if (c === "ArrowRight") { playing = false; seek(frame + (e.shiftKey ? S.fps : 1)); }
@@ -374,14 +359,7 @@ document.addEventListener("keydown", e => {
         () => say(`Saved: <b class="${p.label}">${LABEL[p.label]}</b> · key frame ${p.frame - seg.start} · frames ${p.first - seg.start}–${p.last - seg.start} (${n} frames). Press <kbd>U</kbd> to undo.`, "ok"));
   }
   else if (c === "Escape") { if (pending) { pending = null; confirmSave = ""; drawTimeline(); say("Canceled. Nothing was recorded."); } }
-  else if (c === "KeyX") {
-    if (seg.status === "complete") { say("This segment is finished. Press <kbd>O</kbd> to reopen it first.", "warn"); return; }
-    pending = null; say(`Neither, at segment frame ${frame - seg.start}. Add a reason:`, "pending"); openNote("reason", "For example: only the camera moved");
-  }
-  else if (c === "Slash") {
-    pending = null; playing = false;
-    act({action: "unclear", key: "?"}, () => say("Flagged for review. This segment stays out of the dataset until it is finished.", "warn"));
-  }
+
   else if (c === "KeyU") {
     pending = null;
     act({action: "undo", key: "U"}, () => say("Undid the last record.", "ok"));
@@ -416,7 +394,7 @@ window.addEventListener("beforeunload", () => seg && navigator.sendBeacon("/api/
   S = await api("/api/state");
   renderList();
   const p = S.progress;
-  const first = S.segments.find(s => s.status !== "complete" && s.status !== "needs_review") || S.segments[0];
+  const first = S.segments.find(s => s.status !== "complete") || S.segments[0];
   if (p && S.segments.some(s => s.video === p.video)) await open(p.video, p.frame);
   else await open(first.video);
   renderSpeedKeys();

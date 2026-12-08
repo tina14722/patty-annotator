@@ -63,17 +63,11 @@ def test_rejects_frame_outside_segment(log):
         log.apply(SEG, "event", "I", "insert", 30)
 
 
-def test_unclear_blocks_export_until_finished(log):
-    log.apply(SEG, "unclear", "?", frame=15)
+def test_unfinished_segment_is_not_exported(log):
+    log.apply(SEG, "event", "I", "insert", 15)
     assert build.exportable(log.state()) == []
     log.apply(SEG, "complete", "N")
     assert len(build.exportable(log.state())) == 1
-
-
-def test_undo_clears_unclear_flag(log):
-    log.apply(SEG, "unclear", "?", frame=15)
-    log.apply(SEG, "undo", "U")
-    assert SEG["video"] not in log.state()
 
 
 def test_log_survives_restart(log):
@@ -230,3 +224,9 @@ def test_event_saved_with_its_span(log):
     assert len(log.entries) == 2
     log.apply(SEG, "undo", "U")
     assert SEG["video"] not in log.state()
+
+
+def test_only_known_actions_are_recorded(log):
+    for action in ("not_event", "unclear"):
+        with pytest.raises(review_log.ReviewError):
+            log.apply(SEG, action, frame=15)

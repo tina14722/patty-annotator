@@ -27,7 +27,7 @@ Segments come from SDSC tool detections. Every frame where SDSC detected the too
 - **Case**: one surgery. It is identified by a `case_id` (for example `cotton_project_01`) and stored in a folder `data/<dir>/`. Both names are set in `config.json`.
 - **Case frame**: a frame number for the whole surgery. It equals the SDSC column `Procedure Level Frame Number`. The default rate is 15 fps, so case frame `n` is at `n / 15` seconds into the surgery. A case can have several video files. The program places each file on the case timeline using the SDSC offsets (`Procedure Level Frame Number - Frame Number`).
 - **Segment**: a range of case frames, named `<case_id>_<start>_<end>`, with six-digit zero-padded numbers. `end` is exclusive. Example: `cotton_project_01_001240_001423`. The pages show both the case frame and the **segment frame** (case frame minus segment start).
-- **Segment status**: `pending` (To do), `in_progress`, `needs_review` (flagged with `?`), or `complete` (Finished). Only `complete` segments are exported.
+- **Segment status**: `pending` (To do), `in_progress`, or `complete` (Finished). Only `complete` segments are exported.
 - **Source types**: `sdsc_candidate` (from detections), `random_background` (random detection-free windows; off by default because `background_ratio` is 0), and `whole_case` (one segment covering the entire surgery).
 
 Because segment names and labels use only `case_id` and case frames, labels made on one computer line up with the same videos on another computer. This requires the same `case_id`s, the same video files, and the same SDSC CSVs.
@@ -132,15 +132,13 @@ Workflow:
 | `C` | Add a note to the pending event |
 | `Enter` | Save the pending event (requires `S` and `E`) |
 | `Esc` | Cancel the pending event |
-| `X` | Record "neither" at this frame. A reason is required. |
-| `?` | Flag the segment as unclear (`needs_review`). It stays out of the dataset until finished. |
 | `U` | Undo the last record in this segment (an event is undone together with its span) |
 | `N` | Finish the segment (press twice) |
 | `O` | Reopen a finished segment. Finished segments cannot be changed until reopened. |
 
-Filters: All segments, Not finished, Needs review, Finished, and No events (finished segments with zero events, useful to look for missed labels).
+Filters: All segments, Not finished, Finished, and No events (finished segments with zero events, useful to look for missed labels).
 
-Timeline colors: small dark-yellow ticks are SDSC detections. Green / red bars are insert / remove key frames, and translucent blocks are their first-to-last spans. The event being marked is drawn with a dashed key frame. Grey ticks are "neither" / unclear records. The white line is the current frame.
+Timeline colors: small dark-yellow ticks are SDSC detections. Green / red bars are insert / remove key frames, and translucent blocks are their first-to-last spans. The event being marked is drawn with a dashed key frame. The white line is the current frame.
 
 The last opened segment and frame are restored on the next visit (`output/metadata/review_progress.json`).
 
@@ -221,7 +219,7 @@ If a case has a finished `whole_case` segment, it replaces that case's other seg
 | Method | Path | Returns |
 |---|---|---|
 | GET | `/api/state` | All segments with status and event counts, last position, `fps`, `reviewer` |
-| GET | `/api/segment?video=<segment>` | One segment: `events`, `not_events`, `unclear`, SDSC `boxes` |
+| GET | `/api/segment?video=<segment>` | One segment: status, `events`, SDSC `boxes` |
 | GET | `/api/events` | All events (deleted ones have `"dropped": true`) |
 | GET | `/frame/<case_id>/<case frame>.jpg` | One review frame |
 | POST | `/api/progress`, `/api/action`, `/api/edit_event` | Used by the pages. They write to the user's files. Do not call them. |
@@ -235,14 +233,14 @@ sys.path.insert(0, ".")
 from patty.review_log import read, replay
 state = replay(read(Path("output/metadata/review_log.jsonl")))
 # state[segment] = {"status", "events": [{"id", "frame", "label", "note", "first"?, "last"?}],
-#                   "dropped", "not_events", "unclear", "case_id", "start", "end", ...}
+#                   "dropped", "case_id", "start", "end", ...}
 ```
 
 ## 15. Log format
 
 One JSON object per line. Common fields: `id` (increasing), `ts`, `reviewer`, `video`, `case_id`, `start`, `end`, `source_type`, `phase`, `action`. `action` is one of:
 
-- `event` (`frame`, `label`, `key`, `note`), `not_event` and `unclear` (`frame`, `key`, `note`)
+- `event` (`frame`, `label`, `key`, `note`)
 - `complete`, `reopen`, and `undo` (`target`: the id that was undone)
 - `span` (`target`, `first`, `last`; the latest span of an event wins), `drop`, and `restore` (`target`)
 

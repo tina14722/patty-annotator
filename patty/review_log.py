@@ -5,8 +5,7 @@ import threading
 from datetime import datetime, timezone
 
 LABELS = {"insert", "remove"}
-ACTIONS = {"event", "not_event", "unclear", "complete", "reopen", "undo"}
-UNDOABLE = {"event", "not_event", "unclear"}
+ACTIONS = {"event", "complete", "reopen", "undo"}
 # Refining a saved event. These work on finished segments and never change their status.
 EVENT_EDITS = {"span", "drop", "restore"}
 
@@ -37,7 +36,7 @@ def read(path):
 
 
 def replay(entries):
-    """Folds the log into per-segment state: status, events, non-events."""
+    """Folds the log into per-segment state: status and events."""
     undone = {e["target"] for e in entries if e["action"] == "undo"}
     spans, dropped = {}, set()
     for e in entries:
@@ -54,23 +53,17 @@ def replay(entries):
         s = state.setdefault(e["video"], {
             "video": e["video"], "case_id": e["case_id"], "start": e["start"], "end": e["end"],
             "source_type": e["source_type"], "phase": e.get("phase", ""), "status": "pending",
-            "events": [], "dropped": [], "not_events": [], "unclear": []})
+            "events": [], "dropped": []})
         action = e["action"]
         if action == "event":
             event = {"id": e["id"], "frame": e["frame"], "label": e["label"], "note": e.get("note", "")}
             if e["id"] in spans:
                 event["first"], event["last"] = spans[e["id"]]
             s["dropped" if e["id"] in dropped else "events"].append(event)
-        elif action == "not_event":
-            s["not_events"].append({"id": e["id"], "frame": e["frame"], "note": e.get("note", "")})
-        elif action == "unclear":
-            s["unclear"].append({"id": e["id"], "frame": e["frame"], "note": e.get("note", "")})
         if action == "complete":
             s["status"] = "complete"
         elif action == "reopen":
             s["status"] = "in_progress"
-        elif action == "unclear":
-            s["status"] = "needs_review"
         elif s["status"] == "pending":
             s["status"] = "in_progress"
     for s in state.values():
@@ -104,20 +97,19 @@ class Log:
         if action not in ACTIONS:
             raise ReviewError(f"Unknown action: {action}")
         with self.lock:
-            current = self.state().get(seg["video"], {"status": "pending", "events": [], "not_events": [], "unclear": []})
+            current = self.state().get(seg["video"], {"status": "pending", "events": []})
             locked = current["status"] == "complete"
             entry = {"id": (self.entries[-1]["id"] + 1) if self.entries else 1,
                      "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                      "reviewer": self.reviewer, "video": seg["video"], "case_id": seg["case_id"],
                      "start": seg["start"], "end": seg["end"], "source_type": seg["source_type"],
                      "phase": seg.get("phase", ""), "action": action, "key": key, "note": note}
-            if action in UNDOABLE:
+            if action == "event":
                 if locked:
                     raise ReviewError("This segment is finished. Press O to reopen it first.")
                 if frame is None or not seg["start"] <= frame < seg["end"]:
                     raise ReviewError(f"Frame {frame} is outside this segment.")
                 entry["frame"] = frame
-            if action == "event":
                 if label not in LABELS:
                     raise ReviewError(f"Label must be insert or remove: {label}")
                 entry["label"] = label
@@ -132,7 +124,7 @@ class Log:
             elif action == "undo":
                 if locked:
                     raise ReviewError("This segment is finished. Press O to reopen it before undoing.")
-                live = [x["id"] for bucket in ("events", "not_events", "unclear") for x in current[bucket]]
+                live = [x["id"] for x in current["events"]]
                 if not live:
                     raise ReviewError("There is nothing to undo.")
                 entry["target"] = max(live)

@@ -46,8 +46,7 @@ class App:
         live = self.log.state().get(video, {})
         table = self.case_boxes(seg["case_id"])
         boxes = {f: table[f] for f in range(seg["start"], seg["end"]) if f in table}
-        return {**seg, "status": live.get("status", "pending"), "events": live.get("events", []),
-                "not_events": live.get("not_events", []), "unclear": live.get("unclear", []), "boxes": boxes}
+        return {**seg, "status": live.get("status", "pending"), "events": live.get("events", []), "boxes": boxes}
 
     def events(self):
         """Every saved event of every segment, in case order, for the refine page."""

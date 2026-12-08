@@ -25,7 +25,6 @@ def build_report(cfg):
             "remove": sum(e["label"] == "remove" for e in events),
             "background_segments": sum(s["source_type"] == "random_background" for s in done),
             "no_event_segments": sum(not s["events"] for s in done),
-            "needs_review": statuses.count("needs_review"),
             "not_finished": statuses.count("pending") + statuses.count("in_progress"),
             "whole_case_recall": _recall(cfg, case, done),
         })
@@ -52,9 +51,9 @@ def _recall(cfg, case, done):
 
 
 def _markdown(rows):
-    head = ["Case", "Queued segments", "Exported", "Minutes", "Insert", "Remove", "Background", "No events", "Needs review", "Not finished"]
+    head = ["Case", "Queued segments", "Exported", "Minutes", "Insert", "Remove", "Background", "No events", "Not finished"]
     keys = ["case_id", "segments_in_queue", "segments_exported", "exported_minutes", "insert", "remove",
-            "background_segments", "no_event_segments", "needs_review", "not_finished"]
+            "background_segments", "no_event_segments", "not_finished"]
     lines = ["# Dataset report", "", "| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]
     for r in rows:
         lines.append("| " + " | ".join(str(r[k]) for k in keys) + " |")
