@@ -1,109 +1,107 @@
 # Patty Annotator
 
-A tool for labeling, in surgery videos, the moments when a cotton patty is **inserted** into or **removed** from the surgical field. You label with the keyboard in your web browser. Everything stays on your own computer.
+An app for labeling, in surgery videos, the moments when a cotton patty is **inserted** into or **removed** from the surgical field. You label with the keyboard in your web browser. Everything stays on your own computer: no videos or labels are uploaded anywhere.
 
-This repository contains only the program. Videos, SDSC results, and labels are never stored here.
-
-The steps below use the Terminal app on macOS. A more detailed guide, also written for AI assistants, is in [AGENTS.md](AGENTS.md).
+There is nothing to install besides the app itself.
 
 ---
 
-## Step 1. Install Python and ffmpeg (once)
+## 1. Download
 
-1. **Python 3.9 or newer.** Check by typing `python3 --version` in Terminal. If it is missing, install it from https://www.python.org/downloads/.
-2. **ffmpeg.** Check with `ffmpeg -version`. If it is missing and you have Homebrew, run `brew install ffmpeg`. Otherwise, download it from https://ffmpeg.org/download.html.
+Go to the **[download page](https://github.com/tina14722/patty-annotator/releases/latest)**. No GitHub account is needed. Download the file for your computer:
 
-## Step 2. Download this project (once)
+| Your computer | File |
+|---|---|
+| Mac with an Apple chip (M1, M2, M3, M4, ...) | `PattyAnnotator-Mac-AppleSilicon.zip` |
+| Mac with an Intel processor | `PattyAnnotator-Mac-Intel.zip` |
+| Windows 10 or 11 | `PattyAnnotator-Windows.zip` |
 
-Either click **Code → Download ZIP** on the GitHub page and unzip it, or run:
+Not sure which Mac you have? Click the Apple menu → **About This Mac**. If it says **Chip: Apple M…**, choose Apple Silicon. If it says **Processor: Intel**, choose Intel.
 
-```
-git clone https://github.com/tina14722/patty-annotator.git
-```
+## 2. Open the app for the first time
 
-Then go to the project folder in Terminal (a downloaded ZIP unzips to `patty-annotator-main`; use that name instead):
+The app is not registered with Apple or Microsoft, so your computer asks you to confirm the first time. This is only needed once.
 
-```
-cd patty-annotator
-```
+**Mac**
 
-## Step 3. Install the Python packages (once)
+1. Double-click the downloaded `.zip` file to unzip it, then drag **Patty Annotator** into your **Applications** folder.
+2. Double-click **Patty Annotator**. A message says it cannot be verified. Click **Done** (or **Cancel**).
+3. Open **System Settings → Privacy & Security**. Scroll down to the message about "Patty Annotator" and click **Open Anyway**. Confirm with your password, then click **Open Anyway** again.
+
+   On macOS 14 or older, you can instead right-click the app, choose **Open**, then click **Open**.
+
+**Windows**
+
+1. Right-click the downloaded `.zip` file, choose **Extract All…**, and open the extracted folder.
+2. Double-click **Patty Annotator.exe**. If a blue window says "Windows protected your PC", click **More info**, then **Run anyway**.
+
+The app opens a page in your web browser. That page is the app. There is no separate window. If you close the browser tab, double-click the app again to bring the page back.
+
+## 3. Follow the steps on the home page
+
+The home page shows five numbered steps. Each turns green when it is done.
+
+1. **Your name.** Type your name and click **Save**. It is stored with every label you make.
+2. **Videos and SDSC files.** For each case, click **Open video folder** and drag that case's `.mp4` files into the window that opens. Then click **Open SDSC folder** and drag in the two SDSC files (one ending in `ToolBoundingBoxes.csv`, one ending in `Breakdown.csv`). Keep the original file names. Click **Check again**. Every line should get a green check mark. A red line tells you exactly what is missing or misnamed.
+3. **Labels from a colleague** (optional). If someone emailed you their `review_log.jsonl`, click **Open shared labels folder**, drag the file in, and click **Import**.
+4. **Prepare the videos.** Click **Prepare videos**. This turns the videos into images and can take a long time for full surgeries. A progress bar shows how far it is. Keep the app open until it says **Ready**.
+5. **Label.** Click **Start labeling**.
+
+## 4. Label
+
+For each insert or remove:
+
+1. Press `Space` to play, and pause when the action happens.
+2. Press `I` (insert) or `R` (remove). This frame is the **key frame**.
+3. Move to the first frame of the action with `←` / `→` and press `S`. Move to the last frame and press `E`. The key frame must be between them.
+4. Press `Enter` to save.
+
+When you have watched a segment to the end, press `N` twice. The next segment opens automatically. Press `N` twice even if the segment has no events.
+
+All keys are listed on the right side of the page. The number keys `1`–`9` set the playback speed, and you can change what each number means at the bottom right. To check, adjust, or delete saved events, click **Review events →**. Click **← Home** to go back to the home page.
+
+Everything is saved as you go.
+
+## 5. Send your labels
+
+All your labels are in one file, `review_log.jsonl`. On the home page, click **Show my label file**, then attach that file to an email to your team. Do not post it publicly.
+
+## 6. Quit
+
+Click **Quit Patty Annotator** at the bottom of the home page. To continue later, open the app again. It returns to where you stopped.
+
+---
+
+## Where your files are
+
+The app keeps everything in a folder called **Patty Annotator** in your home folder:
+
+- Mac: `/Users/<your name>/Patty Annotator`
+- Windows: `C:\Users\<your name>\Patty Annotator`
+
+Click **Open** next to "Your work folder" on the home page to see it. Preparing the videos needs free disk space: about 13 GB for two surgeries of 2.5 to 3 hours each.
+
+## Problems
+
+| What you see | What to do |
+|---|---|
+| A red line in step 2 | Read it: it names the folder and the file that is missing, or the video names that do not match the SDSC file. Fix it and click **Check again**. |
+| "Failed" in step 4 | Check that the videos play normally on your computer, then click **Prepare videos** again. Already prepared files are skipped. |
+| The page does not open | Open the app again. If it is already running, this reopens the page. |
+| Keys do nothing on the labeling page | Click on the video once, or press `Esc`. |
+
+---
+
+## For developers
+
+The app is a small Python web server (`patty/`) with plain HTML pages (`review_ui/`). To run it from source:
 
 ```
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-```
-
-Every time you open a new Terminal window later, run `cd patty-annotator` and then `source .venv/bin/activate` again before using the tool.
-
-## Step 4. Create the folders
-
-```
-python3 run.py setup
-```
-
-This creates `config.json` and the folders below. It prints the full path of each folder, so you can find them in Finder:
-
-```
-patty-annotator/
-  config.json              <- open it and set "reviewer" to your name
-  data/
-    Cotton_project_01/
-      video/               <- put this case's .mp4 video files here
-      sdsc/                <- put this case's SDSC CSV files here
-    Cotton_project_02/
-      video/
-      sdsc/
-  shared_labels/           <- put a review_log.jsonl you received here (optional)
-```
-
-Each folder contains a short `PUT_..._HERE.txt` note that says what belongs in it.
-
-## Step 5. Put the files in the folders
-
-- **video/**: every `.mp4` file of that case. Keep the original file names.
-- **sdsc/**: the SDSC export of that case: one file ending in `ToolBoundingBoxes.csv` and one ending in `Breakdown.csv`.
-- **shared_labels/** (optional): if someone emailed you their labels, put their `review_log.jsonl` here, then run `python3 run.py import-labels`.
-
-## Step 6. Check
-
-```
-python3 run.py check
-```
-
-Every line should say `OK`. If something says `MISSING` or `PROBLEM`, the line tells you which folder or file to fix. When everything is OK, `check` tells you the next command to run.
-
-## Step 7. Prepare the videos (once per case, slow)
-
-```
-python3 run.py extract     # turns the videos into images; can take a long time
-python3 run.py segments    # finds the parts of the videos to label
-```
-
-## Step 8. Label
-
-```
-python3 run.py review
-```
-
-Open http://127.0.0.1:8765 in your browser. For each insert or remove:
-
-1. Press `Space` to play and pause when the action happens.
-2. Press `I` (insert) or `R` (remove). This frame is the key frame.
-3. Move to the first frame of the action and press `S`, then to the last frame and press `E`.
-4. Press `Enter` to save.
-
-When a segment has been watched to the end, press `N` twice. The next segment opens automatically. All keys are listed on the right side of the page. Click **Review events →** to check, change, or delete saved events.
-
-Everything is saved as you go. To stop, press `Ctrl+C` in Terminal.
-
-## Sharing your labels
-
-Your labels are in one file: `output/metadata/review_log.jsonl`. Send it to others by email or another private channel. Never upload it, or any video or CSV, to GitHub.
-
-## For developers
-
-```
+python3 app_main.py                # same as the app: opens the home page
 python3 -m pytest tests
 ```
+
+A command-line interface (`run.py`) and the dataset build steps are described in [AGENTS.md](AGENTS.md). Apps are built by GitHub Actions (`.github/workflows/build.yml`) for every tag starting with `v`, using `patty_annotator.spec`.

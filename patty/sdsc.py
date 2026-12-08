@@ -1,10 +1,10 @@
 """Reads SDSC exports. Results here only locate footage; they are never labels."""
 import csv
-import json
 import re
-import subprocess
 from collections import defaultdict
 from pathlib import Path
+
+from . import media
 
 
 def _one(directory, suffix):
@@ -48,18 +48,6 @@ def read_phases(sdsc_dir):
     return merged
 
 
-def probe(path):
-    out = subprocess.run(
-        ["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-         "stream=width,height,avg_frame_rate,nb_frames:format=duration", "-of", "json", str(path)],
-        check=True, capture_output=True, text=True).stdout
-    d = json.loads(out)
-    s = d["streams"][0]
-    num, den = s["avg_frame_rate"].split("/")
-    return {"width": s["width"], "height": s["height"], "fps": int(num) / int(den),
-            "nb_frames": int(s.get("nb_frames", 0)), "duration": float(d["format"]["duration"])}
-
-
 def build_timeline(cfg, case_id):
     """Orders the case's video files and maps each to its procedure-frame offset.
 
@@ -82,7 +70,7 @@ def build_timeline(cfg, case_id):
         raise ValueError(f"{case_id}: no SDSC boxes for {[p.name for p in unknown]}; set offsets by hand")
     timeline = []
     for off, p in known:
-        info = probe(p)
+        info = media.probe(p)
         timeline.append({"file": p.name, "path": str(p), "offset": off,
                          "frames": int(info["duration"] * cfg.fps), **info})
     return timeline

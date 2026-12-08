@@ -79,7 +79,7 @@ td:first-child{width:84px}
   </div>
 </main>
 <aside id="side">
-  <p class="nav"><a href="/refine">Review events →</a></p>
+  <p class="nav"><a href="/">← Home</a> · <a href="/refine">Review events →</a></p>
   <h2>Records in this segment</h2>
   <div id="events"></div>
   <h2>Labeling</h2>
@@ -395,6 +395,7 @@ window.addEventListener("resize", () => seg && drawTimeline());
 window.addEventListener("beforeunload", () => seg && navigator.sendBeacon("/api/progress", new Blob([JSON.stringify({video: seg.video, frame})], {type: "application/json"})));
 (async () => {
   S = await api("/api/state");
+  if (!S.segments.length) { $("overall").textContent = "Nothing to label yet"; say('No segments yet. Go to <a href="/" style="color:var(--accent)">Home</a> and click <b>Prepare videos</b>.', "warn"); return; }
   renderList();
   const p = S.progress;
   const first = S.segments.find(s => s.status !== "complete") || S.segments[0];

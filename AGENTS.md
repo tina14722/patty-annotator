@@ -2,13 +2,16 @@
 
 This file tells an AI coding agent how to help a user (a surgeon, professor, or student) install, configure, run, and use Patty Annotator. Read all of it before acting.
 
+Most users should use the **desktop app** (section 4). It needs no Python, no ffmpeg, and no terminal. Running from source and the command line (sections 5 to 8) are for developers and for building the dataset.
+
 ## 1. What the tool does
 
 Surgeons place small white cotton patties into the surgical field (**insert**) and take them out (**remove**). This tool lets a person label those two actions in surgery videos, frame by frame, using the keyboard in a web browser. The labels are then converted into a dataset in the E2E-Spot format.
 
 Each event has a label (`insert` or `remove`), a **key frame** (the moment of the action), and a **span**: its first and last frame, both included.
 
-- **Labeling page** (`/`): watch each video segment. For every event, mark the key frame, the first frame, and the last frame, then save. Finish the segment when it has been watched to the end.
+- **Home page** (`/`): the setup steps as buttons: name, data folders, importing labels, preparing videos, and links to the other pages.
+- **Labeling page** (`/label`): watch each video segment. For every event, mark the key frame, the first frame, and the last frame, then save. Finish the segment when it has been watched to the end.
 - **Review page** (`/refine`): go through all saved events one by one to check or adjust their spans, delete wrong events, or add missed ones.
 
 Segments come from SDSC tool detections. Every frame where SDSC detected the tool label (default `Cotton Patty`) is padded by `pad_seconds` (default 5 s) on each side, and overlapping windows are merged into one segment.
@@ -19,8 +22,9 @@ Segments come from SDSC tool detections. Every frame where SDSC detected the too
 2. **Never edit or delete lines in `review_log.jsonl`.** It is the only source of labels and is append-only. All other outputs are regenerated from it. If the user wants a change, they make it in the web pages, and the page appends a new record.
 3. **Never publish data.** Videos, frames, SDSC CSVs, `review_log.jsonl`, and everything under `data/`, `work/`, and `output/` must not be committed, uploaded, or shared outside the research team. The `.gitignore` already excludes them, so do not force-add them. Screenshots of the pages show surgical video: delete them after use.
 4. **Keep the server local.** It refuses any request whose `Host` header is not `127.0.0.1` or `localhost`. Do not change this.
-5. **Do not stop a server the user started** unless they ask. To check something yourself, start a second server on another port (`--port 8770`).
+5. **Do not stop a server the user started** unless they ask. Do not click **Quit** or **Prepare videos** on their home page. To check something yourself, run a separate copy with its own work folder (`python3 app_main.py --workspace <temporary folder> --no-browser`) or a separate CLI server on another port (`--port 8770`).
 6. Commands that change the review queue (`segments`, `whole-case`, `extend`, `continue`) should be run only when the user asks for them.
+7. Clicking an **Open … folder** button, or calling `POST /api/open`, opens a Finder or Explorer window on the user's screen.
 
 ## 3. Key concepts
 
@@ -32,15 +36,42 @@ Segments come from SDSC tool detections. Every frame where SDSC detected the too
 
 Because segment names and labels use only `case_id` and case frames, labels made on one computer line up with the same videos on another computer. This requires the same `case_id`s, the same video files, and the same SDSC CSVs.
 
-## 4. Requirements
+## 4. The desktop app (recommended for users)
 
-- Python 3.9 or newer (tested on 3.9 and 3.12)
-- `ffmpeg` and `ffprobe` on `PATH`. Check with `ffmpeg -version`. On macOS, install with `brew install ffmpeg`.
-- Python packages in `requirements.txt`: `numpy`, `opencv-python`, `Pillow`, `pytest`
-- A recent desktop browser (Chrome, Edge, Firefox, or Safari)
-- Disk space: frames are extracted at two sizes. For two cases of about 2.5 to 3 hours each, this used about 13 GB (`work/frames_review` 9.8 GB, `work/frames_train` 3.1 GB).
+Downloads: https://github.com/tina14722/patty-annotator/releases/latest
 
-## 5. Install
+| Computer | File |
+|---|---|
+| Mac with Apple Silicon (M1 or later) | `PattyAnnotator-Mac-AppleSilicon.zip` |
+| Mac with Intel | `PattyAnnotator-Mac-Intel.zip` |
+| Windows 10 / 11 | `PattyAnnotator-Windows.zip` (contains `Patty Annotator.exe`) |
+
+Each build contains Python, all packages, and ffmpeg. The apps are not signed:
+
+- **macOS 15 and later**: the first launch is blocked. Click **Done**, then go to **System Settings → Privacy & Security**, click **Open Anyway**, and confirm. On macOS 14 and older, right-click the app and choose **Open**.
+- **Windows**: SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
+
+What the app does when launched:
+
+1. It uses the work folder `~/Patty Annotator` (macOS: `/Users/<name>/Patty Annotator`; Windows: `C:\Users\<name>\Patty Annotator`). This location is outside synced Documents folders on purpose. It creates `config.json` from `config.example.json` if missing, and creates `data/<dir>/video/`, `data/<dir>/sdsc/`, and `shared_labels/`, each with a `PUT_..._HERE.txt` note.
+2. It starts the server on the first free port from 8765 to 8785 and opens `http://127.0.0.1:<port>/` in the default browser. If the app is already running for the same work folder, it only opens the browser again.
+3. It has no window and no Dock icon. The browser page is the interface. **Quit Patty Annotator** at the bottom of the home page stops it. In a packaged build, output goes to `app.log` in the work folder.
+
+The home page (`/`) has these steps. Each step's border turns green when it is done:
+
+1. **Your name**: saved to `reviewer` in `config.json` (`POST /api/reviewer`). Labeling is disabled until it is set to something other than `your-name`.
+2. **Videos and SDSC files**: for each case, it shows whether the videos, both SDSC CSVs, and the video-name match are OK. **Open video folder** / **Open SDSC folder** open the folder in Finder / Explorer. **Check again** re-checks. The page also re-checks when the browser window regains focus.
+3. **Labels from a colleague**: **Open shared labels folder** and **Import** (enabled when `shared_labels/` holds a `.jsonl` file that differs from the current log). It does the same as `run.py import-labels` (section 11).
+4. **Prepare the videos**: runs `extract` for every case and then `segments`, in the background, with a progress bar (case, file, percent). It is disabled while step 2 has problems. Running it again skips files that are already extracted.
+5. **Label**: **Start labeling →** (`/label`) and **Review events** (`/refine`). Both are enabled once the videos are prepared and the name is set. It shows how many segments are finished.
+
+The home page also has **Show my label file**, which reveals `output/metadata/review_log.jsonl` in Finder / Explorer for emailing. **Open** next to the work folder path opens the work folder.
+
+To add or rename cases, edit `config.json` in the work folder (section 6) and restart the app.
+
+## 5. Running from source
+
+Requirements: Python 3.9 or newer (tested on 3.9 and 3.12) and the packages in `requirements.txt` (`imageio-ffmpeg`, `numpy`, `opencv-python-headless`, `Pillow`, `pytest`). `imageio-ffmpeg` provides an ffmpeg binary, so no separate ffmpeg install is needed. If it is unavailable, an `ffmpeg` on `PATH` is used.
 
 ```
 git clone https://github.com/tina14722/patty-annotator.git
@@ -51,9 +82,10 @@ pip install -r requirements.txt
 python3 -m pytest tests            # all tests should pass
 ```
 
-A ZIP downloaded from GitHub unzips to `patty-annotator-main`, so use that folder name instead. All commands below are run from the repository root with the virtual environment active. In a new terminal, run `source .venv/bin/activate` again.
+Then either:
 
-The short path for a new user is:
+- `python3 app_main.py`: the same behavior as the desktop app. Options: `--workspace <folder>` (default `~/Patty Annotator`, or the `PATTY_WORKSPACE` environment variable), `--no-browser`, and `--smoke-test` (start, request every page, and exit; used to check builds).
+- The command line, `run.py`. It uses `config.json` in the repository folder, or `--config <file>`. The steps are:
 
 ```
 python3 run.py setup     # create config.json and the folders, print their full paths
@@ -61,14 +93,16 @@ python3 run.py setup     # create config.json and the folders, print their full 
 python3 run.py check     # every line should say OK; it prints the next command
 python3 run.py extract
 python3 run.py segments
-python3 run.py review
+python3 run.py review    # http://127.0.0.1:8765 ; --port N to change
 ```
 
-`README.md` contains the same steps written for people who do not use an AI assistant. Keep both files consistent.
+The `run.py review` server serves the same pages as the app, including the home page, but without the Quit button. Stop it with `Ctrl+C`.
+
+Disk space: frames are extracted at two sizes. For two cases of about 2.5 to 3 hours each, this used about 13 GB (`work/frames_review` 9.8 GB, `work/frames_train` 3.1 GB).
 
 ## 6. Configure
 
-`python3 run.py setup` copies `config.example.json` to `config.json` if it does not exist yet. Then edit `config.json`, which is git-ignored. Run `setup` again after changing `cases`, so that the new folders are created. It never overwrites files.
+`config.json` lives in the work folder (app) or the repository folder (CLI). The app and `python3 run.py setup` create it from `config.example.json` if it does not exist. Rerun `setup` (or restart the app) after changing `cases`, so that the new folders are created. Existing files are never overwritten.
 
 | Key | Meaning |
 |---|---|
@@ -85,11 +119,11 @@ python3 run.py review
 | `link_frames` | `hardlink` (dataset frames are hard links to `work/frames_train`, which needs the same disk) or any other value to copy them. |
 | `cases` | List of `{"case_id": ..., "dir": ...}`. `dir` is the folder name under `data_root`. |
 
-To reproduce the same segments as another annotator, keep `fps`, `label`, `pad_seconds`, `background_ratio`, `background_segment_seconds`, `seed`, and the `cases` list identical to theirs. Only `reviewer` and the folder paths should differ.
+To reproduce the same segments as another annotator, keep `fps`, `label`, `pad_seconds`, `background_ratio`, `background_segment_seconds`, `seed`, and the `cases` list identical to theirs. Only `reviewer` and the folder paths should differ. The defaults in `config.example.json` are the settings the shared labels were made with.
 
 ## 7. Put the data in place
 
-`python3 run.py setup` creates these folders, each with a `PUT_..._HERE.txt` note, plus a `shared_labels/` folder next to `config.json`. It prints the absolute path of every folder. For every case in `cases`:
+For every case in `cases`:
 
 ```
 data/
@@ -98,29 +132,24 @@ data/
     sdsc/    exactly one *ToolBoundingBoxes.csv and one *Breakdown.csv
 ```
 
-`python3 run.py check` reports, for each case, `OK`, `MISSING`, or `PROBLEM` for the videos, both SDSC CSVs, and the match between video file names and the CSV. It also reports whether `ffmpeg` and `ffprobe` are installed. It exits with code 1 if there is a problem. When everything is in place, it prints the next command (`extract`, `segments`, or `review`, depending on what has been done). If `shared_labels/` holds a `.jsonl` file that has not been imported, it says so.
+The home page (step 2) and `python3 run.py check` report, for each case, whether the videos are present, whether both SDSC CSVs are present, and whether the video file names match the CSV. They also report whether ffmpeg is available. `check` prints `OK`, `MISSING`, or `PROBLEM`, exits with code 1 if there is a problem, and otherwise prints the next command (`extract`, `segments`, or `review`).
 
 Requirements checked by the program:
 
 - Every `.mp4` in `video/` must appear in the `Video File Name` column of the bounding-box CSV, and every file named there must exist in `video/`. The file names must match exactly.
 - Columns that are used. Bounding boxes: `Video File Name`, `Frame Number`, `Procedure Level Frame Number`, `Tool Label`, `X-center`, `Y-center`, `Width`, `Height`, `Confidence`. Breakdown: `Segment Type`, `Name`, `Procedure Level Frame Range`. Other columns and other CSV files (such as `*ToolDetection.csv`) are ignored.
 
-## 8. Run
+## 8. Preparing the videos
 
-```
-python3 run.py extract                 # all cases; or --case <case_id>
-python3 run.py segments                # build work/segments.json
-python3 run.py review                  # http://127.0.0.1:8765 ; --port N to change
-```
+The app's **Prepare videos** button, or `python3 run.py extract` followed by `python3 run.py segments`:
 
-- `extract` decodes every video at `fps` and writes `work/frames_review/<case_id>/<case frame>.jpg` and `work/frames_train/<case_id>/<case frame>.jpg`. It prints each file's offset and a summary with `gap_count`, which should be 0. It takes a long time for full surgeries. Files already extracted are skipped (markers in `work/extract_done/`).
-- `segments` rewrites the review queue and prints the number of segments and minutes per case. Existing labels are not affected, because they live in the log.
-- `review` starts the local server. It prints the two URLs. Stop it with `Ctrl+C`. Every action is saved to disk immediately.
-- The server reads the queue when it starts. After `segments`, `whole-case`, `extend`, or `continue`, restart it.
+- `extract` decodes every video at `fps` and writes `work/frames_review/<case_id>/<case frame>.jpg` and `work/frames_train/<case_id>/<case frame>.jpg`. Video duration is read with ffmpeg; frame counts match those from `ffprobe`. When a case is finished, it writes `work/cases/<case_id>.json`, which marks the case as prepared, with a frame summary whose `gap_count` should be 0. It takes a long time for full surgeries. Files already extracted are skipped (markers in `work/extract_done/`).
+- `segments` rewrites the review queue (`work/segments.json`). Existing labels are not affected, because they live in the log.
+- The app reloads the queue after preparing. A `run.py review` server reads the queue when it starts, so restart it after `segments`, `whole-case`, `extend`, or `continue`.
 
-## 9. Page `/`: labeling
+## 9. Page `/label`: labeling
 
-Layout: the segment list with progress and a filter is on the left. The video, timeline, and status message are in the middle. The records of the current segment and the key list are on the right, under a **Review events →** link to `/refine`. The `/refine` page links back with **← Back to labeling**.
+Layout: the segment list with progress and a filter is on the left. The video, timeline, and status message are in the middle. The records of the current segment and the key list are on the right, under links **← Home** and **Review events →**. The `/refine` page links to **← Home** and **Back to labeling**. If nothing is prepared yet, the page says so and links to the home page.
 
 Workflow:
 
@@ -181,7 +210,7 @@ The key frame must be inside the span: `S` is refused after the key frame, `E` i
 
 The labels are a single file: `<output_dir>/metadata/review_log.jsonl` (by default `output/metadata/review_log.jsonl`). Videos are never shared through this repository.
 
-**To send labels**, send these through a private channel (for example email within the team), not through GitHub:
+**To send labels** (the home page's **Show my label file** reveals the file), send these through a private channel (for example email within the team), not through GitHub:
 
 1. `output/metadata/review_log.jsonl`
 2. The `sdsc/` CSVs of each case, if the receiver does not already have them
@@ -189,10 +218,10 @@ The labels are a single file: `<output_dir>/metadata/review_log.jsonl` (by defau
 
 **To load received labels:**
 
-1. Install and configure as in sections 5 and 6, using the sender's `cases` and settings. Set `reviewer` to your own name.
+1. Install the app (or set up from source), using the sender's `cases` and settings. The defaults already match. Set your own name.
 2. Put your own copy of the videos in `data/<dir>/video/` and the received CSVs in `data/<dir>/sdsc/`.
-3. Put the received `review_log.jsonl` in `shared_labels/` and run `python3 run.py import-labels`. Alternatively, use `--file <path>` to import a file from somewhere else. The command checks that the file is a valid log whose cases are all in `config.json`. Then it copies the file to `output/metadata/review_log.jsonl`. An existing, different log is first moved to `output/metadata/review_log.backup-<date>-<time>.jsonl`. Importing the same file twice changes nothing.
-4. Run `python3 run.py check`, then `extract`, `segments`, and `review` as it suggests.
+3. Put the received `review_log.jsonl` in `shared_labels/` and click **Import** on the home page, or run `python3 run.py import-labels`. Alternatively, use `--file <path>` to import a file from somewhere else. The command checks that the file is a valid log whose cases are all in `config.json`. Then it copies the file to `output/metadata/review_log.jsonl`. An existing, different log is first moved to `output/metadata/review_log.backup-<date>-<time>.jsonl`. Importing the same file twice changes nothing.
+4. Click **Prepare videos**, or run `python3 run.py check`, then `extract`, `segments`, and `review` as it suggests.
 
 The server merges the log into the queue. Segments that exist in the log (including ones the sender extended) are shown with their labels. Unlabelled queue segments that overlap them are hidden, so the receiver sees the same segment list as the sender.
 
@@ -229,11 +258,15 @@ If a case has a finished `whole_case` segment, it replaces that case's other seg
 
 | Method | Path | Returns |
 |---|---|---|
+| GET | `/api/hello` | `{"app": "patty-annotator", "workspace": ...}`, used to find a running instance |
+| GET | `/api/home` | Everything the home page shows: per-case file status, `next` step, reviewer, preparation state |
+| GET | `/api/prepare` | Preparation progress: `running`, `done`, `error`, `case`, `file`, `fraction` |
 | GET | `/api/state` | All segments with status and event counts, last position, `fps`, `reviewer` |
 | GET | `/api/segment?video=<segment>` | One segment: status, `events`, SDSC `boxes` |
 | GET | `/api/events` | All events (deleted ones have `"dropped": true`) |
 | GET | `/frame/<case_id>/<case frame>.jpg` | One review frame |
 | POST | `/api/progress`, `/api/action`, `/api/edit_event` | Used by the pages. They write to the user's files. Do not call them. |
+| POST | `/api/reviewer`, `/api/open`, `/api/import`, `/api/prepare`, `/api/quit` | Home page buttons. They change files, open windows, or stop the app. Do not call them unless the user asks. |
 
 To read labels without a server:
 
@@ -259,12 +292,16 @@ One JSON object per line. Common fields: `id` (increasing), `ts`, `reviewer`, `v
 
 | Symptom | Cause / fix |
 |---|---|
-| `Config file not found` | Run `python3 run.py setup` |
+| macOS: "cannot be opened" / "Apple could not verify" | First launch of an unsigned app: **System Settings → Privacy & Security → Open Anyway** (section 4) |
+| Windows: "Windows protected your PC" | Click **More info**, then **Run anyway** |
+| The app starts but no page opens | Launch it again (it reopens the page), or check `app.log` in the work folder for the port |
+| Step 4 shows "Failed: ..." | The message comes from ffmpeg or the SDSC check. Fix the cause and click **Prepare videos** again. |
+| `Config file not found` (CLI) | Run `python3 run.py setup` |
 | `check` shows `MISSING` or `PROBLEM` | Follow the message: it names the folder or file to fix |
-| `No review queue yet` | Run `extract`, then `segments` |
+| Labeling page says "No segments yet" | Prepare the videos on the home page, or run `extract`, then `segments` |
 | `expected one *ToolBoundingBoxes.csv ...` | The case's `sdsc/` folder is missing a CSV or has more than one |
 | `SDSC names files not on disk` / `no SDSC boxes for ...` | The video file names in `video/` differ from the CSV's `Video File Name` |
-| `FileNotFoundError: 'ffprobe'` or `'ffmpeg'` | Install ffmpeg and make sure it is on `PATH` |
+| `ffmpeg not found` (from source) | Run `pip install -r requirements.txt` (installs `imageio-ffmpeg`) |
 | Black or frozen video | Frames are still loading, or `work/frames_review/<case_id>/` is incomplete. Rerun `extract`. |
 | 403 `Local access only` | Open `http://127.0.0.1:<port>` or `http://localhost:<port>`, not another host name |
 | "This segment is finished. Press O ..." | Reopen with `O` before changing it |
