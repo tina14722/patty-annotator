@@ -73,8 +73,8 @@ td:first-child{width:84px}
 <aside id="side">
   <h2>Mark</h2>
   <table>
-    <tr><td><kbd>S</kbd></td><td>This frame is the first frame</td></tr>
-    <tr><td><kbd>E</kbd></td><td>This frame is the last frame</td></tr>
+    <tr><td><kbd>S</kbd></td><td>This frame is the first frame (not after the key frame)</td></tr>
+    <tr><td><kbd>E</kbd></td><td>This frame is the last frame (not before the key frame)</td></tr>
     <tr><td><kbd>Enter</kbd></td><td>Save and go to the next event</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Discard unsaved marks</td></tr>
     <tr><td><kbd>I</kbd> <kbd>R</kbd></td><td>Add a new Insert / Remove at this frame (press twice)</td></tr>
@@ -279,8 +279,8 @@ function save() {
   if (ev.dropped) { say("This event is deleted. Press <kbd>Z</kbd> to bring it back first.", "warn"); return; }
   if (first == null || last == null) { say("Mark both: <kbd>S</kbd> for the first frame, <kbd>E</kbd> for the last frame.", "warn"); return; }
   if (first > last) { say("The first frame is after the last frame.", "warn"); return; }
+  if (ev.frame < first || ev.frame > last) { say("The key frame (white diamond) must be between the first and the last frame. Press <kbd>K</kbd> to jump to it.", "warn"); return; }
   const notes = [], key = `${ev.id}:${first}:${last}`;
-  if (ev.frame < first || ev.frame > last) notes.push("the old key frame is outside this part");
   if (last - first + 1 > 10 * fps) notes.push("it is longer than 10 s");
   if (last - first + 1 < 3) notes.push("it is shorter than 3 frames");
   const hit = all.find(o => o !== ev && o.video === ev.video && !o.dropped && isDone(o) && o.first <= last && o.last >= first);
@@ -318,6 +318,8 @@ document.addEventListener("keydown", e => {
   else if (c === "KeyS" || c === "KeyE") {
     if (ev.dropped) { say("This event is deleted. Press <kbd>Z</kbd> to bring it back first.", "warn"); return; }
     playing = false;
+    if (c === "KeyS" && frame > ev.frame) { say(`The first frame must not be after the key frame (${rel(ev.frame)}). Move back and press <kbd>S</kbd> again.`, "warn"); return; }
+    if (c === "KeyE" && frame < ev.frame) { say(`The last frame must not be before the key frame (${rel(ev.frame)}). Move forward and press <kbd>E</kbd> again.`, "warn"); return; }
     if (c === "KeyS") first = frame; else last = frame;
     draw();
     say(first != null && last != null ? "Press <kbd>P</kbd> to check this part, or <kbd>Enter</kbd> to save." : c === "KeyS" ? "First frame set. Now find the last frame and press <kbd>E</kbd>." : "Last frame set. Now find the first frame and press <kbd>S</kbd>.");

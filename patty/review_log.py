@@ -150,7 +150,8 @@ class Log:
         with self.lock:
             current = self.state().get(seg["video"], {"events": [], "dropped": []})
             pool = current["dropped"] if action == "restore" else current["events"]
-            if target not in [e["id"] for e in pool]:
+            event = next((e for e in pool if e["id"] == target), None)
+            if event is None:
                 raise ReviewError(f"Event {target} is not available.")
             entry = {"id": self.entries[-1]["id"] + 1,
                      "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -159,6 +160,8 @@ class Log:
                      "phase": seg.get("phase", ""), "action": action, "target": target}
             if action == "span":
                 _check_span(seg, first, last)
+                if not first <= event["frame"] <= last:
+                    raise ReviewError("The key frame must be between the first and the last frame.")
                 entry["first"], entry["last"] = first, last
             self._append(entry)
             return entry

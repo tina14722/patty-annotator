@@ -161,7 +161,7 @@ def test_span_is_kept_on_a_finished_segment_and_latest_wins(log):
 
 def test_span_rejects_bad_ranges(log):
     eid = log.apply(SEG, "event", "I", "insert", 15)["id"]
-    for first, last in ((18, 12), (9, 15), (15, 30), (None, 15)):
+    for first, last in ((18, 12), (9, 15), (15, 30), (None, 15), (16, 18), (12, 14)):
         with pytest.raises(review_log.ReviewError):
             log.edit_event(SEG, "span", eid, first, last)
     with pytest.raises(review_log.ReviewError):

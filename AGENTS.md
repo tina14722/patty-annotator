@@ -166,7 +166,7 @@ Use this page to check events after labeling, and to mark spans for events that 
 | `X` twice | Delete this event (it can be restored) |
 | `Z` | Restore a deleted event |
 
-Saving asks for a second `Enter` when the key frame is outside the span, the span is longer than 10 s or shorter than 3 frames, or it overlaps another marked event in the same segment. There is no "change label" action. To fix a wrong label, delete the event with `X` `X`, add the correct one with `I` `I` or `R` `R`, then mark its span.
+The key frame must be inside the span: `S` is refused after the key frame, `E` is refused before it, and a span that does not contain the key frame cannot be saved. Saving asks for a second `Enter` when the span is longer than 10 s or shorter than 3 frames, or it overlaps another marked event in the same segment. There is no "change label" action. To fix a wrong label, delete the event with `X` `X`, add the correct one with `I` `I` or `R` `R`, then mark its span.
 
 ## 11. Sharing labels between annotators
 
