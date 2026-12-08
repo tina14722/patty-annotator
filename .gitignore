@@ -1,19 +1,33 @@
 # Local configuration
 config.json
 
-# Videos, SDSC exports, extracted frames, annotations and built datasets
+# Data folders: videos, SDSC exports, extracted frames, labels and built datasets
 data/
 work/
 output/
+video/
+videos/
+sdsc/
+frames/
+frames_review/
+frames_train/
+resource/
+
+# Data files, wherever they are
 *.mp4
 *.MP4
 *.mov
+*.MOV
 *.avi
 *.mkv
+*.jpg
+*.jpeg
+*.png
 *.csv
 *.jsonl
 *.zip
 *.tar
+*.tar.gz
 
 # Python
 __pycache__/
