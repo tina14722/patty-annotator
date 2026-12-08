@@ -1,23 +1,53 @@
 """Local review server. Binds to 127.0.0.1 only; nothing leaves the machine."""
 import json
+import os
+import subprocess
+import sys
+import threading
+import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import review_log, sdsc, segments as seglib
+from . import frames, review_log, sdsc, segments as seglib, workspace
 
-UI_DIR = Path(__file__).parent.parent / "review_ui"
-PAGES = {"/": "index.html", "/refine": "refine.html"}
+# PyInstaller unpacks bundled files under sys._MEIPASS.
+ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
+UI_DIR = ROOT / "review_ui"
+PAGES = {"/": "home.html", "/label": "index.html", "/refine": "refine.html"}
+DEFAULT_REVIEWER = "your-name"
+
+
+def reveal(path):
+    """Opens a folder, or shows a file in its folder, in Finder / Explorer."""
+    path = Path(path)
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(path)] if path.is_file() else ["open", str(path)])
+    elif sys.platform == "win32":
+        if path.is_file():
+            subprocess.Popen(["explorer", "/select,", str(path)])
+        else:
+            os.startfile(str(path))
+    else:
+        subprocess.Popen(["xdg-open", str(path if path.is_dir() else path.parent)])
 
 
 class App:
     def __init__(self, cfg):
         self.cfg = cfg
-        self.log = review_log.Log(cfg.log_path, cfg.reviewer)
-        self.queue = seglib.with_log(seglib.load(cfg), self.log.state())
-        self.by_id = {s["video"]: s for s in self.queue}
         self.boxes = {}
         self.progress_path = cfg.output_dir / "metadata" / "review_progress.json"
+        self.prepare_state = {"running": False, "done": False, "error": None, "case": None, "file": None,
+                              "fraction": 0.0}
+        self.on_quit = None
+        self.reload()
+
+    def reload(self):
+        """Rereads the label log and the review queue, e.g. after labels were imported or segments rebuilt."""
+        self.log = review_log.Log(self.cfg.log_path, self.cfg.reviewer)
+        queue = seglib.load(self.cfg) if self.cfg.segments_path.exists() else []
+        self.queue = seglib.with_log(queue, self.log.state())
+        self.by_id = {s["video"]: s for s in self.queue}
 
     def case_boxes(self, case_id):
         if case_id not in self.boxes:
@@ -58,6 +88,66 @@ class App:
         rows.sort(key=lambda r: (r["case_id"], r["frame"], r["id"]))
         return {"events": rows, "fps": self.cfg.fps}
 
+    def home(self):
+        st = workspace.status(self.cfg)
+        labelled = sum(s["status"] == "complete" for s in self.log.state().values())
+        return {**st, "workspace": str(self.cfg.path.parent), "reviewer": self.cfg.reviewer,
+                "reviewer_set": self.cfg.reviewer not in ("", DEFAULT_REVIEWER),
+                "labels_file": str(self.cfg.log_path), "has_labels": self.cfg.log_path.exists(),
+                "finished_segments": labelled, "queued_segments": len(self.queue),
+                "prepare": dict(self.prepare_state), "can_quit": self.on_quit is not None}
+
+    def set_reviewer(self, name):
+        name = " ".join(str(name).split())
+        if not name or name == DEFAULT_REVIEWER or len(name) > 60:
+            raise ValueError("Enter your name (up to 60 characters).")
+        raw = json.loads(self.cfg.path.read_text(encoding="utf-8"))
+        raw["reviewer"] = name
+        tmp = self.cfg.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        tmp.replace(self.cfg.path)
+        self.cfg.reviewer = self.log.reviewer = name
+
+    def folder(self, kind, case_id=None):
+        if kind in ("video", "sdsc"):
+            self.cfg.case(case_id)
+            path = self.cfg.video_dir(case_id) if kind == "video" else self.cfg.sdsc_dir(case_id)
+        elif kind == "shared":
+            path = workspace.shared_dir(self.cfg)
+        elif kind == "labels":
+            path = self.cfg.log_path if self.cfg.log_path.exists() else self.cfg.log_path.parent
+        elif kind == "workspace":
+            path = self.cfg.path.parent
+        else:
+            raise ValueError(f"Unknown folder: {kind}")
+        if path.suffix == "":
+            path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    def start_prepare(self):
+        if self.prepare_state["running"]:
+            return
+        if workspace.status(self.cfg)["problems"]:
+            raise ValueError("Some files are missing. Fix the items marked in red first.")
+        self.prepare_state.update(running=True, done=False, error=None, case=None, file=None, fraction=0.0)
+        threading.Thread(target=self._prepare, daemon=True).start()
+
+    def _prepare(self):
+        st = self.prepare_state
+        try:
+            for c in self.cfg.cases:
+                st.update(case=c["case_id"], file=None, fraction=0.0)
+                frames.extract_case(self.cfg, c["case_id"], lambda f, x: st.update(file=f, fraction=x))
+            st.update(case=None, file="Finding segments", fraction=1.0)
+            seglib.write_all(self.cfg)
+            self.reload()
+            st.update(done=True, file=None)
+        except Exception as err:
+            traceback.print_exc()
+            st["error"] = str(err) or err.__class__.__name__
+        finally:
+            st["running"] = False
+
 
 def make_handler(app):
     class Handler(BaseHTTPRequestHandler):
@@ -91,6 +181,12 @@ def make_handler(app):
             parts = url.path.strip("/").split("/")
             if url.path in PAGES:
                 self._send(200, (UI_DIR / PAGES[url.path]).read_bytes(), "text/html; charset=utf-8")
+            elif url.path == "/api/hello":
+                self._json({"app": "patty-annotator", "workspace": str(app.cfg.path.parent)})
+            elif url.path == "/api/home":
+                self._json(app.home())
+            elif url.path == "/api/prepare":
+                self._json(app.prepare_state)
             elif url.path == "/api/events":
                 self._json(app.events())
             elif url.path == "/api/state":
@@ -118,6 +214,9 @@ def make_handler(app):
                 return
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             url = urlparse(self.path)
+            if url.path in ("/api/reviewer", "/api/open", "/api/import", "/api/prepare", "/api/quit"):
+                self._home_action(url.path, body)
+                return
             if body.get("video") not in app.by_id:
                 self._json({"error": "Segment not found"}, 404)
                 return
@@ -147,6 +246,29 @@ def make_handler(app):
             else:
                 self._json({"error": "not found"}, 404)
 
+        def _home_action(self, path, body):
+            message = ""
+            try:
+                if path == "/api/reviewer":
+                    app.set_reviewer(body.get("name", ""))
+                elif path == "/api/open":
+                    reveal(app.folder(body.get("kind"), body.get("case")))
+                elif path == "/api/import":
+                    message = workspace.import_labels(app.cfg)
+                    app.reload()
+                elif path == "/api/prepare":
+                    app.start_prepare()
+                elif path == "/api/quit":
+                    if app.on_quit is None:
+                        raise ValueError("Stop the server with Ctrl+C in the terminal.")
+                    self._json({"ok": True})
+                    threading.Thread(target=app.on_quit, daemon=True).start()
+                    return
+            except (ValueError, KeyError, OSError) as err:
+                self._json({"error": str(err)}, 400)
+                return
+            self._json({**app.home(), "message": message})
+
     return Handler
 
 
@@ -158,7 +280,7 @@ class Server(ThreadingHTTPServer):
 def serve(cfg, port):
     app = App(cfg)
     httpd = Server(("127.0.0.1", port), make_handler(app))
-    print(f"Open http://127.0.0.1:{port} to start reviewing, or http://127.0.0.1:{port}/refine to review saved events. Press Ctrl+C to quit; records are saved as you go.", flush=True)
+    print(f"Open http://127.0.0.1:{port} in your browser. Press Ctrl+C to quit; records are saved as you go.", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

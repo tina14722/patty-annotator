@@ -30,6 +30,10 @@ shared_labels/
 *.tar
 *.tar.gz
 
+# App builds
+build/
+dist/
+
 # Python
 __pycache__/
 *.py[cod]

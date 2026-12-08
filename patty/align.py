@@ -1,18 +1,17 @@
 """Draws SDSC boxes on frames pulled straight from the source video, under competing clocks."""
 import random
-import subprocess
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-from . import sdsc
+from . import media, sdsc
 
 
 def grab(path, seconds, height=360):
-    cmd = ["ffmpeg", "-v", "error", "-ss", f"{seconds:.3f}", "-i", str(path), "-frames:v", "1",
-           "-vf", f"scale=-2:{height}", "-f", "image2pipe", "-vcodec", "png", "-"]
-    data = subprocess.run(cmd, check=True, capture_output=True).stdout
+    args = ["-v", "error", "-ss", f"{seconds:.3f}", "-i", str(path), "-frames:v", "1",
+            "-vf", f"scale=-2:{height}", "-f", "image2pipe", "-vcodec", "png", "-"]
+    data = media.run(args, check=True, capture_output=True).stdout
     return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
 
 

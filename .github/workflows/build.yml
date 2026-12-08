@@ -1,0 +1,70 @@
+name: Build apps
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            asset: PattyAnnotator-Mac-AppleSilicon.zip
+          - os: macos-15-intel
+            asset: PattyAnnotator-Mac-Intel.zip
+          - os: windows-latest
+            asset: PattyAnnotator-Windows.zip
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Test
+        run: python -m pytest -q tests
+      - name: Build
+        run: pyinstaller --noconfirm patty_annotator.spec
+
+      - name: Smoke test and package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          "dist/Patty Annotator.app/Contents/MacOS/Patty Annotator" --workspace "$RUNNER_TEMP/ws" --smoke-test
+          ditto -c -k --keepParent "dist/Patty Annotator.app" "${{ matrix.asset }}"
+      - name: Smoke test and package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist\Patty Annotator.exe" -ArgumentList "--workspace", "$env:RUNNER_TEMP\ws", "--smoke-test" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Smoke test failed with exit code $($p.ExitCode)" }
+          if (-not (Test-Path "$env:RUNNER_TEMP\ws\shared_labels")) { throw "Work folder was not created" }
+          Compress-Archive -Path "dist\Patty Annotator.exe" -DestinationPath "${{ matrix.asset }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" assets/*.zip --title "Patty Annotator $GITHUB_REF_NAME" --notes-file RELEASE_NOTES.md

@@ -98,8 +98,6 @@ def main():
         print("absorbed:", gone)
     elif args.cmd == "review":
         from patty import server
-        if not cfg.segments_path.exists():
-            sys.exit("No review queue yet. Run `python3 run.py extract` and then `python3 run.py segments` first.")
         server.serve(cfg, args.port)
     elif args.cmd == "build":
         from patty import build, report, validate
