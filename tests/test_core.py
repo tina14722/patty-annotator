@@ -214,3 +214,16 @@ def test_continue_and_extend_ignore_whole_case_segments(tmp_path):
     assert segments.extend(cfg, new["video"], 0, [])["start"] == 20
     with pytest.raises(ValueError):
         segments.extend(cfg, "c_999999_999999", 1, [])
+
+
+def test_event_saved_with_its_span(log):
+    log.apply(SEG, "event", "I", "insert", 15, first=12, last=18)
+    e = log.state()[SEG["video"]]["events"][0]
+    assert (e["frame"], e["first"], e["last"]) == (15, 12, 18)
+    with pytest.raises(review_log.ReviewError):
+        log.apply(SEG, "event", "I", "insert", 15, first=12)
+    with pytest.raises(review_log.ReviewError):
+        log.apply(SEG, "event", "I", "insert", 15, first=20, last=12)
+    assert len(log.entries) == 2
+    log.apply(SEG, "undo", "U")
+    assert SEG["video"] not in log.state()

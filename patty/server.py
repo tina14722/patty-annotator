@@ -131,7 +131,8 @@ def make_handler(app):
             elif url.path == "/api/action":
                 try:
                     app.log.apply(app.by_id[body["video"]], body.get("action"), body.get("key", ""),
-                                  body.get("label", ""), body.get("frame"), body.get("note", ""))
+                                  body.get("label", ""), body.get("frame"), body.get("note", ""),
+                                  body.get("first"), body.get("last"))
                 except review_log.ReviewError as err:
                     self._json({"error": str(err)}, 400)
                     return
@@ -158,7 +159,7 @@ class Server(ThreadingHTTPServer):
 def serve(cfg, port):
     app = App(cfg)
     httpd = Server(("127.0.0.1", port), make_handler(app))
-    print(f"Open http://127.0.0.1:{port} to start reviewing, or http://127.0.0.1:{port}/refine to mark where each event starts and ends. Press Ctrl+C to quit; records are saved as you go.", flush=True)
+    print(f"Open http://127.0.0.1:{port} to start reviewing, or http://127.0.0.1:{port}/refine to review saved events. Press Ctrl+C to quit; records are saved as you go.", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

@@ -15,6 +15,15 @@ class ReviewError(ValueError):
     pass
 
 
+def _check_span(seg, first, last):
+    if not isinstance(first, int) or not isinstance(last, int):
+        raise ReviewError("Mark both the start and the end.")
+    if first > last:
+        raise ReviewError("The start must not be after the end.")
+    if first < seg["start"] or last >= seg["end"]:
+        raise ReviewError("The start and end must be inside this segment.")
+
+
 def read(path):
     if not path.exists():
         return []
@@ -87,8 +96,11 @@ class Log:
             os.fsync(f.fileno())
         self.entries.append(entry)
 
-    def apply(self, seg, action, key="", label="", frame=None, note=""):
-        """Validates one reviewer action against the segment and appends it."""
+    def apply(self, seg, action, key="", label="", frame=None, note="", first=None, last=None):
+        """Validates one reviewer action against the segment and appends it.
+
+        An event given with `first` and `last` is saved together with its span.
+        """
         if action not in ACTIONS:
             raise ReviewError(f"Unknown action: {action}")
         with self.lock:
@@ -109,6 +121,8 @@ class Log:
                 if label not in LABELS:
                     raise ReviewError(f"Label must be insert or remove: {label}")
                 entry["label"] = label
+                if first is not None or last is not None:
+                    _check_span(seg, first, last)
             elif action == "complete" and locked:
                 raise ReviewError("This segment is already finished.")
             elif action == "reopen" and not locked:
@@ -121,6 +135,10 @@ class Log:
                     raise ReviewError("There is nothing to undo.")
                 entry["target"] = max(live)
             self._append(entry)
+            if action == "event" and first is not None:
+                self._append({**{k: entry[k] for k in ("reviewer", "video", "case_id", "start", "end", "source_type", "phase")},
+                              "id": entry["id"] + 1, "ts": entry["ts"], "action": "span", "target": entry["id"],
+                              "first": first, "last": last})
             return entry
 
     def edit_event(self, seg, action, target, first=None, last=None):
@@ -138,12 +156,7 @@ class Log:
                      "start": seg["start"], "end": seg["end"], "source_type": seg["source_type"],
                      "phase": seg.get("phase", ""), "action": action, "target": target}
             if action == "span":
-                if not isinstance(first, int) or not isinstance(last, int):
-                    raise ReviewError("Mark both the start and the end.")
-                if first > last:
-                    raise ReviewError("The start must not be after the end.")
-                if first < seg["start"] or last >= seg["end"]:
-                    raise ReviewError("The start and end must be inside this segment.")
+                _check_span(seg, first, last)
                 entry["first"], entry["last"] = first, last
             self._append(entry)
             return entry

@@ -6,10 +6,10 @@ This file tells an AI coding agent how to help a user (a surgeon, professor, or 
 
 Surgeons place small white cotton patties into the surgical field (**insert**) and take them out (**remove**). This tool lets a person label those two actions in surgery videos, frame by frame, using the keyboard in a web browser. The labels are then converted into a dataset in the E2E-Spot format.
 
-Labeling has two steps:
+Each event has a label (`insert` or `remove`), a **key frame** (the moment of the action), and a **span**: its first and last frame, both included.
 
-1. **Key frames** (page `/`): watch each video segment and mark one key frame per insert or remove event. Finish the segment when it has been watched to the end.
-2. **Event spans** (page `/refine`): for every saved event, mark its first and last frame. Both frames belong to the event.
+- **Labeling page** (`/`): watch each video segment. For every event, mark the key frame, the first frame, and the last frame, then save. Finish the segment when it has been watched to the end.
+- **Review page** (`/refine`): go through all saved events one by one to check or adjust their spans, delete wrong events, or add missed ones.
 
 Segments come from SDSC tool detections. Every frame where SDSC detected the tool label (default `Cotton Patty`) is padded by `pad_seconds` (default 5 s) on each side, and overlapping windows are merged into one segment.
 
@@ -107,16 +107,16 @@ python3 run.py review                  # http://127.0.0.1:8765 ; --port N to cha
 - `review` starts the local server. It prints the two URLs. Stop it with `Ctrl+C`. Every action is saved to disk immediately.
 - The server reads the queue when it starts. After `segments`, `whole-case`, `extend`, or `continue`, restart it.
 
-## 9. Page `/`: key frames
+## 9. Page `/`: labeling
 
 Layout: the segment list with progress and a filter is on the left. The video, timeline, and status message are in the middle. The records of the current segment and the key list are on the right.
 
 Workflow:
 
 1. Press `Space` to play. Pause when an insert or remove happens.
-2. Press `I` (insert) or `R` (remove). The status line shows "About to record".
-3. Use `←` / `→` to move to the exact frame. The pending event moves with you.
-4. Press `Enter` to save.
+2. Press `I` (insert) or `R` (remove) at the moment of the action. This frame is the key frame. The status line shows "About to record" with the key frame, first frame, and last frame.
+3. Move to the first frame of the action (`←` / `→`, or play) and press `S`. Move to the last frame and press `E`. `S` and `E` only work after `I` or `R`. Pressing them again replaces the mark, and pressing `I` or `R` again moves the key frame to the current frame.
+4. Press `Enter` to save. **An event cannot be saved without both `S` and `E`.** A second `Enter` is required when the key frame is outside the span, the span is longer than 10 s or shorter than 3 frames, or it overlaps another event in the segment.
 5. When the whole segment has been watched, press `N` twice. The next unfinished segment opens. **Segments without any event must also be finished with `N`**, or they will not enter the dataset.
 
 | Key | Action |
@@ -127,25 +127,26 @@ Workflow:
 | `1` to `9` | Set speed. The defaults are 1× to 9×. They can be changed in the right panel and are stored in the browser. |
 | `B` | Back to the start of the segment |
 | `D` | Show / hide SDSC boxes (yellow, with confidence) |
-| `I` / `R` | Start an insert / remove at the current frame |
+| `I` / `R` | Start an insert / remove. The current frame is the key frame. |
+| `S` / `E` | Current frame is the first / last frame of the pending event |
 | `C` | Add a note to the pending event |
-| `Enter` | Save the pending event |
-| `Esc` | Cancel |
+| `Enter` | Save the pending event (requires `S` and `E`) |
+| `Esc` | Cancel the pending event |
 | `X` | Record "neither" at this frame. A reason is required. |
 | `?` | Flag the segment as unclear (`needs_review`). It stays out of the dataset until finished. |
-| `U` | Undo the last record in this segment |
+| `U` | Undo the last record in this segment (an event is undone together with its span) |
 | `N` | Finish the segment (press twice) |
 | `O` | Reopen a finished segment. Finished segments cannot be changed until reopened. |
 
 Filters: All segments, Not finished, Needs review, Finished, and No events (finished segments with zero events, useful to look for missed labels).
 
-Timeline colors: small dark-yellow ticks are SDSC detections. Green / red bars are insert / remove key frames, and translucent blocks are their first-to-last spans. Grey ticks are "neither" / unclear records. The white line is the current frame.
+Timeline colors: small dark-yellow ticks are SDSC detections. Green / red bars are insert / remove key frames, and translucent blocks are their first-to-last spans. The event being marked is drawn with a dashed key frame. Grey ticks are "neither" / unclear records. The white line is the current frame.
 
 The last opened segment and frame are restored on the next visit (`output/metadata/review_progress.json`).
 
-## 10. Page `/refine`: first and last frames
+## 10. Page `/refine`: review events
 
-Each event is shown as a clip from 75 frames (5 s) before to 75 frames after its key frame. The white diamond on the timeline is the key frame. When the current frame is inside the marked span, the video gets a border in the event's color.
+Use this page to check events after labeling, and to mark spans for events that have none (for example, events from older logs). Each event is shown as a clip from 75 frames (5 s) before to 75 frames after its key frame. The white diamond on the timeline is the key frame. When the current frame is inside the marked span, the video gets a border in the event's color.
 
 | Key | Action |
 |---|---|
@@ -197,7 +198,7 @@ python3 run.py spotcheck --n 20  # needs build first
 
 `build` reads the log and writes:
 
-- `output/data/patty/all.json`: one entry per finished segment. Fields are `video`, `num_frames`, `num_events`, `events`, `fps`, `width`, `height`. Each event has `frame`, `label`, `comment`, and, once refined, `first` and `last`. Frame numbers inside events are segment frames.
+- `output/data/patty/all.json`: one entry per finished segment. Fields are `video`, `num_frames`, `num_events`, `events`, `fps`, `width`, `height`. Each event has `frame`, `label`, `comment`, and, when its span is marked, `first` and `last`. Frame numbers inside events are segment frames.
 - `output/data/patty/class.txt`: `insert` and `remove`
 - `output/frames/<segment>/000000.jpg ...`: frames at `frame_height`
 - `output/metadata/manifest.csv`, `events.csv`, `dataset_report.json`, `dataset_report.md`. The CSVs contain original video file names. Keep them private.

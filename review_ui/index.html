@@ -83,11 +83,13 @@ td:first-child{width:84px}
   <div id="events"></div>
   <h2>Labeling</h2>
   <table>
-    <tr><td><kbd>I</kbd></td><td>Insert</td></tr>
-    <tr><td><kbd>R</kbd></td><td>Remove</td></tr>
+    <tr><td><kbd>I</kbd></td><td>Insert: this frame is the key frame</td></tr>
+    <tr><td><kbd>R</kbd></td><td>Remove: this frame is the key frame</td></tr>
+    <tr><td><kbd>S</kbd></td><td>First frame of the event (after I or R)</td></tr>
+    <tr><td><kbd>E</kbd></td><td>Last frame of the event (after I or R)</td></tr>
     <tr><td><kbd>X</kbd></td><td>Neither (add a reason)</td></tr>
     <tr><td><kbd>?</kbd></td><td>Unclear, flag for review</td></tr>
-    <tr><td><kbd>Enter</kbd></td><td>Save</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>Save (needs S and E)</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Cancel</td></tr>
     <tr><td><kbd>C</kbd></td><td>Add a note to an event</td></tr>
     <tr><td><kbd>U</kbd></td><td>Undo last record</td></tr>
@@ -136,7 +138,7 @@ const LABEL = {insert: "Insert", remove: "Remove"};
 const STATUS = {pending: "To do", in_progress: "In progress", needs_review: "Needs review", complete: "Finished"};
 const SOURCE = {sdsc_candidate: "Candidate", random_background: "Background", whole_case: "Whole case"};
 let S = null, seg = null, frame = 0, playing = false, speed = 1, showBoxes = true;
-let pending = null, confirmN = false, noteMode = null, lastTick = 0, carry = 0, lastSaved = 0, drawn = -1;
+let pending = null, confirmSave = "", confirmN = false, noteMode = null, lastTick = 0, carry = 0, lastSaved = 0, drawn = -1;
 const cache = new Map();
 
 async function api(path, body) {
@@ -195,12 +197,18 @@ function drawTimeline() {
     if (e.first != null) { tctx.globalAlpha = .45; tctx.fillRect(x(e.first), 2, Math.max(3, x(e.last) - x(e.first) + 1), 30); tctx.globalAlpha = 1; }
     tctx.fillRect(x(e.frame) - 1, 2, 3, 30);
   }
+  if (pending) {
+    tctx.fillStyle = pending.label === "insert" ? "#3ecf8e" : "#ff7a66";
+    const a = pending.first ?? pending.last, b = pending.last ?? pending.first;
+    if (a != null) { tctx.globalAlpha = .45; tctx.fillRect(x(Math.min(a, b)), 2, Math.max(3, x(Math.max(a, b)) - x(Math.min(a, b)) + 1), 30); tctx.globalAlpha = 1; }
+    tctx.setLineDash([3, 3]); tctx.strokeStyle = tctx.fillStyle; tctx.strokeRect(x(pending.frame) - 1, 2, 3, 30); tctx.setLineDash([]);
+  }
   for (const e of [...seg.not_events, ...seg.unclear]) { tctx.fillStyle = "#a2a7ad"; tctx.fillRect(x(e.frame), 18, 2, 12); }
   tctx.fillStyle = "#ffffff"; tctx.fillRect(x(frame) - 1, 0, 2, h);
 }
 function seek(f) {
   frame = Math.min(seg.end - 1, Math.max(seg.start, f));
-  if (pending) { pending.frame = frame; showPending(); }
+  if (pending) showPending();
   draw();
   saveProgress();
 }
@@ -226,7 +234,12 @@ function tick(t) {
   requestAnimationFrame(tick);
 }
 function showPending() {
-  say(`About to record: <b class="${pending.label}">${LABEL[pending.label]}</b> at segment frame <b>${pending.frame - seg.start}</b> (case frame ${pending.frame}). Use ← → to adjust, <kbd>Enter</kbd> to save, <kbd>Esc</kbd> to cancel.`, "pending");
+  const t = f => f == null ? "—" : f - seg.start;
+  const next = pending.first == null ? "Move to the first frame and press <kbd>S</kbd>."
+    : pending.last == null ? "Move to the last frame and press <kbd>E</kbd>."
+    : "Press <kbd>Enter</kbd> to save.";
+  say(`About to record: <b class="${pending.label}">${LABEL[pending.label]}</b> · key frame <b>${t(pending.frame)}</b> · first <b>${t(pending.first)}</b> · last <b>${t(pending.last)}</b>. ${next} <kbd>I</kbd>/<kbd>R</kbd> again moves the key frame here, <kbd>Esc</kbd> cancels.`, "pending");
+  drawTimeline();
 }
 function renderEvents() {
   const rows = [
@@ -271,7 +284,7 @@ async function open(video, at) {
   frame = at != null && at >= seg.start && at < seg.end ? at : seg.start;
   $("title").textContent = `${seg.video} · ${SOURCE[seg.source_type]}${seg.phase ? " · " + seg.phase : ""}`;
   renderEvents(); renderList(); draw(); saveProgress(true);
-  say(seg.status === "complete" ? "This segment is finished. Press <kbd>O</kbd> to change it." : "Press <kbd>Space</kbd> to play. Pause at an action, then press <kbd>I</kbd> or <kbd>R</kbd>.");
+  say(seg.status === "complete" ? "This segment is finished. Press <kbd>O</kbd> to change it." : "Press <kbd>Space</kbd> to play. Pause at an action and press <kbd>I</kbd> or <kbd>R</kbd>, then mark its first and last frame with <kbd>S</kbd> and <kbd>E</kbd>.");
 }
 async function act(body, done) {
   try {
@@ -319,11 +332,18 @@ document.addEventListener("keydown", e => {
   else if (c === "BracketRight") { speed = SPEEDS.find(v => v > speed) ?? SPEEDS[SPEEDS.length - 1]; carry = 0; draw(); }
   else if (/^Digit[1-9]$/.test(c)) { speed = speedKeys[c.slice(5)]; carry = 0; draw(); }
   else if (c === "KeyD") { showBoxes = !showBoxes; draw(); }
-  else if (c === "KeyB") { playing = false; pending = null; seek(seg.start); say("Back to the start. Press <kbd>Space</kbd> to play."); }
+  else if (c === "KeyB") { playing = false; seek(seg.start); if (!pending) say("Back to the start. Press <kbd>Space</kbd> to play."); }
   else if (c === "KeyI" || c === "KeyR") {
     if (seg.status === "complete") { say("This segment is finished. Press <kbd>O</kbd> to reopen it first.", "warn"); return; }
-    playing = false;
-    pending = {label: c === "KeyI" ? "insert" : "remove", frame, key: c === "KeyI" ? "I" : "R", note: ""};
+    playing = false; confirmSave = "";
+    const label = c === "KeyI" ? "insert" : "remove", key = c === "KeyI" ? "I" : "R";
+    pending = pending ? {...pending, label, key, frame} : {label, key, frame, first: null, last: null, note: ""};
+    showPending();
+  }
+  else if (c === "KeyS" || c === "KeyE") {
+    if (!pending) { say("Press <kbd>I</kbd> or <kbd>R</kbd> first to mark the key frame, then <kbd>S</kbd> and <kbd>E</kbd>.", "warn"); return; }
+    playing = false; confirmSave = "";
+    pending[c === "KeyS" ? "first" : "last"] = frame;
     showPending();
   }
   else if (c === "KeyC") {
@@ -332,11 +352,25 @@ document.addEventListener("keydown", e => {
   }
   else if (c === "Enter") {
     if (!pending) return;
-    const p = pending; pending = null;
-    act({action: "event", key: p.key, label: p.label, frame: p.frame, note: p.note},
-        () => say(`Saved: <b class="${p.label}">${LABEL[p.label]}</b> at segment frame ${p.frame - seg.start}. Press <kbd>U</kbd> to undo.`, "ok"));
+    const p = pending;
+    if (p.first == null || p.last == null) { say("Mark both ends first: <kbd>S</kbd> for the first frame, <kbd>E</kbd> for the last frame.", "warn"); return; }
+    if (p.first > p.last) { say("The first frame is after the last frame. Fix it with <kbd>S</kbd> or <kbd>E</kbd>.", "warn"); return; }
+    const notes = [], check = `${p.label}:${p.frame}:${p.first}:${p.last}`, n = p.last - p.first + 1;
+    if (p.frame < p.first || p.frame > p.last) notes.push("the key frame is outside the first–last range");
+    if (n > 10 * S.fps) notes.push("it is longer than 10 s");
+    if (n < 3) notes.push("it is shorter than 3 frames");
+    const hit = seg.events.find(o => o.first != null && o.first <= p.last && o.last >= p.first);
+    if (hit) notes.push(`it overlaps another ${LABEL[hit.label].toLowerCase()} event`);
+    if (notes.length && confirmSave !== check) {
+      confirmSave = check;
+      say(`Please check: ${notes.join(", and ")}. Press <kbd>Enter</kbd> again to save anyway.`, "warn");
+      return;
+    }
+    pending = null; confirmSave = "";
+    act({action: "event", key: p.key, label: p.label, frame: p.frame, first: p.first, last: p.last, note: p.note},
+        () => say(`Saved: <b class="${p.label}">${LABEL[p.label]}</b> · key frame ${p.frame - seg.start} · frames ${p.first - seg.start}–${p.last - seg.start} (${n} frames). Press <kbd>U</kbd> to undo.`, "ok"));
   }
-  else if (c === "Escape") { if (pending) { pending = null; say("Canceled. Nothing was recorded."); } }
+  else if (c === "Escape") { if (pending) { pending = null; confirmSave = ""; drawTimeline(); say("Canceled. Nothing was recorded."); } }
   else if (c === "KeyX") {
     if (seg.status === "complete") { say("This segment is finished. Press <kbd>O</kbd> to reopen it first.", "warn"); return; }
     pending = null; say(`Neither, at segment frame ${frame - seg.start}. Add a reason:`, "pending"); openNote("reason", "For example: only the camera moved");
