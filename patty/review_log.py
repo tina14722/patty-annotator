@@ -123,6 +123,8 @@ class Log:
                 entry["label"] = label
                 if first is not None or last is not None:
                     _check_span(seg, first, last)
+                    if not first <= frame <= last:
+                        raise ReviewError("The key frame must be between the first and the last frame.")
             elif action == "complete" and locked:
                 raise ReviewError("This segment is already finished.")
             elif action == "reopen" and not locked:

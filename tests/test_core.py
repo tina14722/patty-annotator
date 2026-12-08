@@ -224,6 +224,9 @@ def test_event_saved_with_its_span(log):
         log.apply(SEG, "event", "I", "insert", 15, first=12)
     with pytest.raises(review_log.ReviewError):
         log.apply(SEG, "event", "I", "insert", 15, first=20, last=12)
+    for first, last in ((16, 18), (12, 14)):
+        with pytest.raises(review_log.ReviewError):
+            log.apply(SEG, "event", "I", "insert", 15, first=first, last=last)
     assert len(log.entries) == 2
     log.apply(SEG, "undo", "U")
     assert SEG["video"] not in log.state()

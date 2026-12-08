@@ -115,8 +115,8 @@ Workflow:
 
 1. Press `Space` to play. Pause when an insert or remove happens.
 2. Press `I` (insert) or `R` (remove) at the moment of the action. This frame is the key frame. The status line shows "About to record" with the key frame, first frame, and last frame.
-3. Move to the first frame of the action (`←` / `→`, or play) and press `S`. Move to the last frame and press `E`. `S` and `E` only work after `I` or `R`. Pressing them again replaces the mark, and pressing `I` or `R` again moves the key frame to the current frame.
-4. Press `Enter` to save. **An event cannot be saved without both `S` and `E`.** A second `Enter` is required when the key frame is outside the span, the span is longer than 10 s or shorter than 3 frames, or it overlaps another event in the segment.
+3. Move to the first frame of the action (`←` / `→`, or play) and press `S`. Move to the last frame and press `E`. `S` and `E` only work after `I` or `R`. The key frame must stay between the first and the last frame: `S` is refused after the key frame, `E` is refused before it, and pressing `I` or `R` again (which moves the key frame to the current frame) is refused outside the marked range. Pressing `S` or `E` again replaces the mark.
+4. Press `Enter` to save. **An event cannot be saved without both `S` and `E`.** A second `Enter` is required when the span is longer than 10 s or shorter than 3 frames, or it overlaps another event in the segment.
 5. When the whole segment has been watched, press `N` twice. The next unfinished segment opens. **Segments without any event must also be finished with `N`**, or they will not enter the dataset.
 
 | Key | Action |

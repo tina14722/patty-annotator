@@ -85,8 +85,8 @@ td:first-child{width:84px}
   <table>
     <tr><td><kbd>I</kbd></td><td>Insert: this frame is the key frame</td></tr>
     <tr><td><kbd>R</kbd></td><td>Remove: this frame is the key frame</td></tr>
-    <tr><td><kbd>S</kbd></td><td>First frame of the event (after I or R)</td></tr>
-    <tr><td><kbd>E</kbd></td><td>Last frame of the event (after I or R)</td></tr>
+    <tr><td><kbd>S</kbd></td><td>First frame (after I or R, not after the key frame)</td></tr>
+    <tr><td><kbd>E</kbd></td><td>Last frame (after I or R, not before the key frame)</td></tr>
     <tr><td><kbd>X</kbd></td><td>Neither (add a reason)</td></tr>
     <tr><td><kbd>?</kbd></td><td>Unclear, flag for review</td></tr>
     <tr><td><kbd>Enter</kbd></td><td>Save (needs S and E)</td></tr>
@@ -337,12 +337,16 @@ document.addEventListener("keydown", e => {
     if (seg.status === "complete") { say("This segment is finished. Press <kbd>O</kbd> to reopen it first.", "warn"); return; }
     playing = false; confirmSave = "";
     const label = c === "KeyI" ? "insert" : "remove", key = c === "KeyI" ? "I" : "R";
+    if (pending && pending.first != null && frame < pending.first) { say(`The key frame must not be before the first frame (${pending.first - seg.start}).`, "warn"); return; }
+    if (pending && pending.last != null && frame > pending.last) { say(`The key frame must not be after the last frame (${pending.last - seg.start}).`, "warn"); return; }
     pending = pending ? {...pending, label, key, frame} : {label, key, frame, first: null, last: null, note: ""};
     showPending();
   }
   else if (c === "KeyS" || c === "KeyE") {
     if (!pending) { say("Press <kbd>I</kbd> or <kbd>R</kbd> first to mark the key frame, then <kbd>S</kbd> and <kbd>E</kbd>.", "warn"); return; }
     playing = false; confirmSave = "";
+    if (c === "KeyS" && frame > pending.frame) { say(`The first frame must not be after the key frame (${pending.frame - seg.start}). Move back and press <kbd>S</kbd> again.`, "warn"); return; }
+    if (c === "KeyE" && frame < pending.frame) { say(`The last frame must not be before the key frame (${pending.frame - seg.start}). Move forward and press <kbd>E</kbd> again.`, "warn"); return; }
     pending[c === "KeyS" ? "first" : "last"] = frame;
     showPending();
   }
@@ -354,9 +358,8 @@ document.addEventListener("keydown", e => {
     if (!pending) return;
     const p = pending;
     if (p.first == null || p.last == null) { say("Mark both ends first: <kbd>S</kbd> for the first frame, <kbd>E</kbd> for the last frame.", "warn"); return; }
-    if (p.first > p.last) { say("The first frame is after the last frame. Fix it with <kbd>S</kbd> or <kbd>E</kbd>.", "warn"); return; }
+    if (p.frame < p.first || p.frame > p.last) { say("The key frame must be between the first and the last frame.", "warn"); return; }
     const notes = [], check = `${p.label}:${p.frame}:${p.first}:${p.last}`, n = p.last - p.first + 1;
-    if (p.frame < p.first || p.frame > p.last) notes.push("the key frame is outside the first–last range");
     if (n > 10 * S.fps) notes.push("it is longer than 10 s");
     if (n < 3) notes.push("it is shorter than 3 frames");
     const hit = seg.events.find(o => o.first != null && o.first <= p.last && o.last >= p.first);
