@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mark event start and end</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#141517;--panel:#1d1f22;--line:#33373c;--text:#e8e9eb;--dim:#a2a7ad;--accent:#4aa3ff;--insert:#3ecf8e;--remove:#ff7a66;--warn:#ffc857}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,sans-serif;display:grid;grid-template-columns:250px 1fr 270px;height:100vh;overflow:hidden}
+aside{background:var(--panel);overflow:auto;padding:12px}
+#list{border-right:1px solid var(--line)}
+#side{border-left:1px solid var(--line)}
+h2{font-size:13px;color:var(--dim);margin:14px 0 6px;font-weight:600}
+h2:first-child{margin-top:0}
+a{color:var(--accent)}
+#overall{font-size:15px;font-weight:600}
+#bar{height:6px;background:var(--line);border-radius:3px;margin:8px 0 10px;overflow:hidden}
+#bar i{display:block;height:100%;background:var(--accent)}
+select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px;margin-bottom:8px}
+.row{display:flex;justify-content:space-between;gap:6px;width:100%;text-align:left;background:none;border:0;border-radius:6px;color:var(--text);padding:6px 8px;font:inherit;cursor:pointer}
+.row:hover{background:#2a2d31}
+.row.on{background:#24384d}
+.row small,.muted{color:var(--dim)}
+.row.gone{opacity:.5;text-decoration:line-through}
+.tag{font-size:12px;color:var(--dim);white-space:nowrap}
+.tag.done{color:var(--insert)}
+main{display:flex;flex-direction:column;min-width:0;min-height:0;padding:12px;gap:8px}
+#head{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+#title{font-weight:600}
+#info{color:var(--dim);font-variant-numeric:tabular-nums}
+#stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;border-radius:8px;overflow:hidden;border:3px solid transparent}
+#stage.in.insert{border-color:var(--insert)}
+#stage.in.remove{border-color:var(--remove)}
+canvas#view{max-width:100%;max-height:100%}
+#timeline{height:56px;width:100%;display:block;cursor:pointer;background:var(--panel);border-radius:6px}
+#span{font-size:16px;font-variant-numeric:tabular-nums}
+#status{min-height:44px;background:var(--panel);border-radius:8px;padding:8px 12px;border-left:4px solid var(--line)}
+#status.ok{border-left-color:var(--insert)}
+#status.warn{border-left-color:var(--warn)}
+.insert{color:var(--insert)}
+.remove{color:var(--remove)}
+table{width:100%;border-collapse:collapse}
+td{padding:3px 0;vertical-align:top}
+kbd{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 6px;font:12px ui-monospace,Menlo,monospace;white-space:nowrap}
+td:first-child{width:84px}
+#speedkeys{display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:4px 10px;margin-bottom:8px}
+#speedkeys label{white-space:nowrap;font-size:12.5px}
+#speedkeys input{width:38px;background:#141517;color:inherit;border:1px solid #33373c;border-radius:4px;padding:1px 3px;font:inherit}
+#speedkeys button{grid-column:1/-1;background:none;border:1px solid #33373c;border-radius:4px;color:#a2a7ad;font:inherit;font-size:12px;cursor:pointer;padding:2px}
+</style>
+</head>
+<body>
+<aside id="list">
+  <div id="overall">Loading…</div>
+  <div id="bar"><i></i></div>
+  <select id="filter" aria-label="Filter events">
+    <option value="all">All events</option>
+    <option value="todo">To do</option>
+    <option value="done">Done</option>
+    <option value="dropped">Deleted</option>
+  </select>
+  <div id="rows"></div>
+</aside>
+<main>
+  <div id="head"><div id="title"></div><div id="info"></div></div>
+  <div id="stage"><canvas id="view" width="960" height="540"></canvas></div>
+  <canvas id="timeline" height="56"></canvas>
+  <div id="span"></div>
+  <div id="status" role="status" aria-live="polite"></div>
+</main>
+<aside id="side">
+  <h2>Mark</h2>
+  <table>
+    <tr><td><kbd>S</kbd></td><td>This frame is the first frame</td></tr>
+    <tr><td><kbd>E</kbd></td><td>This frame is the last frame</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>Save and go to the next event</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Discard unsaved marks</td></tr>
+    <tr><td><kbd>I</kbd> <kbd>R</kbd></td><td>Add a new Insert / Remove at this frame (press twice)</td></tr>
+    <tr><td><kbd>X</kbd></td><td>Delete a wrong event (press twice)</td></tr>
+    <tr><td><kbd>Z</kbd></td><td>Bring back a deleted event</td></tr>
+  </table>
+  <h2>Move</h2>
+  <table>
+    <tr><td><kbd>Space</kbd></td><td>Play or pause</td></tr>
+    <tr><td><kbd>P</kbd></td><td>Play only the marked part</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Step one frame</td></tr>
+    <tr><td><kbd>⇧←</kbd> <kbd>⇧→</kbd></td><td>Step one second</td></tr>
+    <tr><td><kbd>A</kbd> <kbd>D</kbd></td><td>Jump to the first / last frame</td></tr>
+    <tr><td><kbd>K</kbd></td><td>Jump to the old key frame</td></tr>
+    <tr><td><kbd>B</kbd></td><td>Back to the beginning of the clip</td></tr>
+    <tr><td><kbd>W</kbd></td><td>Show 5 more seconds on each side</td></tr>
+    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Slower or faster</td></tr>
+    <tr><td><kbd>1</kbd> … <kbd>9</kbd></td><td>Set speed (change below)</td></tr>
+    <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Previous / next event</td></tr>
+  </table>
+  <h2>Speed shortcuts</h2>
+  <div id="speedkeys"></div>
+  <p class="muted">The white diamond is the old key frame. Both the first and the last frame belong to the event.</p>
+  <p><a href="/">Back to the labeling page</a></p>
+</aside>
+<script>
+const $ = id => document.getElementById(id);
+const view = $("view"), ctx = view.getContext("2d"), tl = $("timeline"), tctx = tl.getContext("2d");
+// Number keys 1-9 set the playback speed. Each key's speed can be changed below; it is kept in this browser.
+const SPEED_STORE = "patty_speed_keys";
+const speedKeys = Object.assign({1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9}, JSON.parse(localStorage.getItem(SPEED_STORE) || "{}"));
+function renderSpeedKeys() {
+  const box = document.getElementById("speedkeys"); box.replaceChildren();
+  for (let k = 1; k <= 9; k++) {
+    const row = document.createElement("label");
+    row.innerHTML = `<kbd>${k}</kbd> <input type="number" min="0.05" max="16" step="0.05" value="${speedKeys[k]}"> ×`;
+    const inp = row.querySelector("input");
+    inp.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") inp.blur(); });
+    inp.addEventListener("change", () => {
+      const v = Number(inp.value);
+      if (!(v >= 0.05 && v <= 16)) { inp.value = speedKeys[k]; return; }
+      speedKeys[k] = v; localStorage.setItem(SPEED_STORE, JSON.stringify(speedKeys));
+    });
+    box.append(row);
+  }
+  const reset = document.createElement("button"); reset.textContent = "Reset to default (1–9 = 1×–9×)";
+  reset.onclick = () => { localStorage.removeItem(SPEED_STORE); for (let k = 1; k <= 9; k++) speedKeys[k] = k; renderSpeedKeys(); reset.blur(); };
+  box.append(reset);
+}
+const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 3];
+const LABEL = {insert: "Insert", remove: "Remove"}, COLOR = {insert: "#3ecf8e", remove: "#ff7a66"};
+const CLIP = 75;                      // frames shown on each side of the old key frame
+let all = [], fps = 15, ev = null, lo = 0, hi = 0, frame = 0, first = null, last = null;
+let playing = false, partOnly = false, speed = 0.5, lastTick = 0, carry = 0, drawn = -1, confirmX = false, confirmSave = "", confirmAdd = "", busy = false;
+const cache = new Map();
+
+async function api(path, body) {
+  const res = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : undefined);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Request failed");
+  return data;
+}
+function say(html, kind = "") { $("status").innerHTML = html; $("status").className = kind; }
+const isDone = e => e.first != null;
+const rel = f => f - ev.seg_start;
+function dirty() { return ev && (first !== (ev.first ?? null) || last !== (ev.last ?? null)); }
+function img(n) {
+  let im = cache.get(n);
+  if (!im) {
+    im = new Image();
+    im.onerror = () => cache.delete(n);
+    im.src = `/frame/${ev.case_id}/${n}.jpg`;
+    cache.set(n, im);
+  }
+  return im;
+}
+function draw() {
+  if (!ev) return;
+  $("info").textContent = `Frame ${rel(frame)} · ${((frame - ev.frame) / fps).toFixed(2)} s from the key frame · ${speed}×`;
+  const inside = first != null && last != null && frame >= first && frame <= last;
+  $("stage").className = ev.label + (inside ? " in" : "");
+  drawTimeline(); showSpan();
+  const im = img(frame);
+  if (!im.complete || !im.naturalWidth) { im.onload = draw; im.onerror = () => { cache.delete(frame); setTimeout(draw, 200); }; return; }
+  if (view.width !== im.naturalWidth) { view.width = im.naturalWidth; view.height = im.naturalHeight; }
+  ctx.drawImage(im, 0, 0);
+  drawn = frame;
+  for (let i = 1; i <= 45; i++) if (frame + i <= hi) img(frame + i);
+}
+function drawTimeline() {
+  const w = tl.clientWidth, h = 56, n = hi - lo + 1;
+  if (tl.width !== w) tl.width = w;
+  const x = f => (f - lo) / n * w, cell = w / n;
+  tctx.clearRect(0, 0, w, h);
+  tctx.fillStyle = "#33373c";
+  for (let f = lo; f <= hi; f++) if ((f - ev.seg_start) % fps === 0) tctx.fillRect(x(f), 44, 1, 12);
+  for (const o of all) {              // other marked events nearby
+    if (o === ev || o.video !== ev.video || o.dropped) continue;
+    tctx.globalAlpha = .35; tctx.fillStyle = COLOR[o.label];
+    const a = o.first ?? o.frame, b = o.last ?? o.frame;
+    if (b >= lo && a <= hi) tctx.fillRect(x(Math.max(a, lo)), 4, (Math.min(b, hi) - Math.max(a, lo) + 1) * cell, 10);
+    tctx.globalAlpha = 1;
+  }
+  tctx.fillStyle = COLOR[ev.label];
+  if (first != null && last != null && first <= last) tctx.fillRect(x(first), 18, (last - first + 1) * cell, 22);
+  else for (const f of [first, last]) if (f != null) tctx.fillRect(x(f), 18, Math.max(2, cell), 22);
+  const k = x(ev.frame) + cell / 2;
+  tctx.fillStyle = "#ffffff"; tctx.beginPath(); tctx.moveTo(k, 22); tctx.lineTo(k + 6, 29); tctx.lineTo(k, 36); tctx.lineTo(k - 6, 29); tctx.fill();
+  tctx.fillRect(x(frame) + cell / 2 - 1, 0, 2, h);
+}
+function showSpan() {
+  const t = f => f == null ? "—" : rel(f);
+  let s = `First <b>${t(first)}</b> · Last <b>${t(last)}</b>`;
+  if (first != null && last != null) s += last >= first ? ` · <b>${last - first + 1}</b> frames, ${((last - first + 1) / fps).toFixed(2)} s` : ` · <span class="remove">the first frame is after the last</span>`;
+  $("span").innerHTML = s + (dirty() ? ` <span style="color:var(--warn)">· not saved</span>` : isDone(ev) ? ` <span class="insert">· saved</span>` : "");
+}
+function seek(f) {
+  frame = Math.min(ev.seg_end - 1, Math.max(ev.seg_start, f));
+  lo = Math.min(lo, frame); hi = Math.max(hi, frame);
+  draw();
+}
+function tick(t) {
+  if (playing && ev) {
+    carry = Math.min(carry + (t - lastTick) / 1000 * fps * speed, Math.max(1, fps * speed * 0.1));
+    const step = Math.floor(carry), stop = partOnly ? last : hi;
+    if (step > 0 && drawn === frame) {
+      carry -= step;
+      if (frame >= stop) {
+        if (partOnly) frame = first; else playing = false;
+      } else frame = Math.min(stop, frame + step);
+      draw();
+    }
+  }
+  lastTick = t;
+  requestAnimationFrame(tick);
+}
+function renderList() {
+  const live = all.filter(e => !e.dropped), done = live.filter(isDone).length;
+  $("overall").textContent = `Done ${done} / ${live.length}` + (all.length > live.length ? ` · Deleted ${all.length - live.length}` : "");
+  $("bar").firstElementChild.style.width = `${live.length ? done / live.length * 100 : 0}%`;
+  const f = $("filter").value, box = $("rows");
+  box.replaceChildren();
+  all.forEach((e, i) => {
+    const keep = f === "all" || (f === "dropped" ? e.dropped : !e.dropped && (f === "done") === isDone(e));
+    if (!keep) return;
+    const b = document.createElement("button");
+    b.className = "row" + (e === ev ? " on" : "") + (e.dropped ? " gone" : "");
+    b.innerHTML = `<span>${i + 1}. <span class="${e.label}">${LABEL[e.label]}</span><br><small>${e.case_id} · frame ${e.frame - e.seg_start}</small></span><span class="tag ${isDone(e) ? "done" : ""}">${e.dropped ? "Deleted" : isDone(e) ? `${e.last - e.first + 1} frames` : "To do"}</span>`;
+    b.onclick = () => { b.blur(); if (leave()) open(e); };
+    box.append(b);
+  });
+  box.querySelector(".on")?.scrollIntoView({block: "nearest"});
+}
+let leaveAsked = null;
+function leave() {                    // ask once before losing unsaved marks
+  if (!dirty() || leaveAsked === ev.id) { leaveAsked = null; return true; }
+  leaveAsked = ev.id;
+  say("These marks are not saved. Press <kbd>Enter</kbd> to save, or do that again to leave without saving.", "warn");
+  return false;
+}
+function open(e) {
+  playing = false; partOnly = false; confirmX = false; confirmSave = ""; leaveAsked = null;
+  if (!ev || ev.case_id !== e.case_id || Math.abs(ev.frame - e.frame) > 600) cache.clear();
+  ev = e; first = e.first ?? null; last = e.last ?? null;
+  lo = Math.max(e.seg_start, Math.min(e.frame - CLIP, first ?? e.frame));
+  hi = Math.min(e.seg_end - 1, Math.max(e.frame + CLIP, last ?? e.frame));
+  frame = first ?? lo; drawn = -1;
+  $("title").innerHTML = `${all.indexOf(e) + 1} / ${all.length} · <span class="${e.label}">${LABEL[e.label]}</span> · ${e.case_id} · ${e.video}`;
+  renderList(); draw();
+  if (e.dropped) say("This event is deleted. Press <kbd>Z</kbd> to bring it back.", "warn");
+  else say(isDone(e) ? "Already marked. Change it with <kbd>S</kbd> or <kbd>E</kbd>, then <kbd>Enter</kbd>." : "Press <kbd>Space</kbd> to play. Stop on the first frame and press <kbd>S</kbd>, stop on the last frame and press <kbd>E</kbd>, then <kbd>Enter</kbd>.");
+}
+async function edit(body, done) {
+  if (busy) return;
+  busy = true;
+  const id = ev.id;
+  try {
+    const r = await api("/api/edit_event", {video: ev.video, target: id, ...body});
+    all = r.events; ev = all.find(e => e.id === id);
+    done();
+  } catch (err) { say(err.message, "warn"); }
+  busy = false;
+}
+async function add(label) {             // a finished segment is reopened, then finished again
+  if (busy) return;
+  busy = true;
+  const video = ev.video, at = frame, post = body => api("/api/action", {video, ...body});
+  try {
+    const was = (await api(`/api/segment?video=${encodeURIComponent(video)}`)).status;
+    const old = new Set(all.map(e => e.id));
+    if (was === "complete") await post({action: "reopen", key: "O"});
+    try { await post({action: "event", key: label === "insert" ? "I" : "R", label, frame: at}); }
+    finally { if (was === "complete") await post({action: "complete", key: "N"}); }
+    all = (await api("/api/events")).events;
+    open(all.find(e => !old.has(e.id)));
+    frame = at; draw();
+    say(`Added a new <b class="${label}">${LABEL[label]}</b> event. Now mark its first frame with <kbd>S</kbd> and its last frame with <kbd>E</kbd>.`, "ok");
+  } catch (err) { say(err.message, "warn"); }
+  busy = false;
+}
+function save() {
+  if (ev.dropped) { say("This event is deleted. Press <kbd>Z</kbd> to bring it back first.", "warn"); return; }
+  if (first == null || last == null) { say("Mark both: <kbd>S</kbd> for the first frame, <kbd>E</kbd> for the last frame.", "warn"); return; }
+  if (first > last) { say("The first frame is after the last frame.", "warn"); return; }
+  const notes = [], key = `${ev.id}:${first}:${last}`;
+  if (ev.frame < first || ev.frame > last) notes.push("the old key frame is outside this part");
+  if (last - first + 1 > 10 * fps) notes.push("it is longer than 10 s");
+  if (last - first + 1 < 3) notes.push("it is shorter than 3 frames");
+  const hit = all.find(o => o !== ev && o.video === ev.video && !o.dropped && isDone(o) && o.first <= last && o.last >= first);
+  if (hit) notes.push(`it overlaps another ${LABEL[hit.label].toLowerCase()} event`);
+  if (notes.length && confirmSave !== key) {
+    confirmSave = key; playing = false;
+    say(`Please check: ${notes.join(", and ")}. Press <kbd>Enter</kbd> again to save anyway.`, "warn");
+    return;
+  }
+  edit({action: "span", first, last}, () => {
+    const i = all.indexOf(ev), next = [...all.slice(i + 1), ...all.slice(0, i)].find(e => !e.dropped && !isDone(e));
+    if (next) open(next);
+    else { open(ev); say("All events are marked.", "ok"); }
+  });
+}
+document.addEventListener("keydown", e => {
+  if (!ev || e.metaKey || e.ctrlKey || e.altKey) return;
+  const c = e.code, wasX = confirmX, wasAdd = confirmAdd;
+  confirmX = false; confirmAdd = "";
+  if (["Space", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "BracketLeft", "BracketRight", "Enter"].includes(c)) e.preventDefault();
+  if (c === "Space") { playing = !playing; partOnly = false; carry = 0; if (playing && frame >= hi) frame = lo; }
+  else if (c === "KeyP") {
+    if (first == null || last == null || first > last) { say("Mark the first and last frame, then <kbd>P</kbd> plays that part.", "warn"); return; }
+    playing = partOnly = !(playing && partOnly); carry = 0;
+    if (playing) { frame = first; draw(); }
+  }
+  else if (c === "ArrowLeft" || c === "ArrowRight") { playing = false; seek(frame + (c === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? fps : 1)); }
+  else if (c === "ArrowUp" || c === "ArrowDown") {
+    const o = all[all.indexOf(ev) + (c === "ArrowUp" ? -1 : 1)];
+    if (o && leave()) open(o);
+  }
+  else if (c === "BracketLeft") { speed = [...SPEEDS].reverse().find(v => v < speed) ?? SPEEDS[0]; carry = 0; draw(); }
+  else if (c === "BracketRight") { speed = SPEEDS.find(v => v > speed) ?? SPEEDS[SPEEDS.length - 1]; carry = 0; draw(); }
+  else if (/^Digit[1-9]$/.test(c)) { speed = speedKeys[c.slice(5)]; carry = 0; draw(); }
+  else if (c === "KeyS" || c === "KeyE") {
+    if (ev.dropped) { say("This event is deleted. Press <kbd>Z</kbd> to bring it back first.", "warn"); return; }
+    playing = false;
+    if (c === "KeyS") first = frame; else last = frame;
+    draw();
+    say(first != null && last != null ? "Press <kbd>P</kbd> to check this part, or <kbd>Enter</kbd> to save." : c === "KeyS" ? "First frame set. Now find the last frame and press <kbd>E</kbd>." : "Last frame set. Now find the first frame and press <kbd>S</kbd>.");
+  }
+  else if (c === "KeyA") { if (first != null) { playing = false; seek(first); } }
+  else if (c === "KeyD") { if (last != null) { playing = false; seek(last); } }
+  else if (c === "KeyK") { playing = false; seek(ev.frame); }
+  else if (c === "KeyB") { playing = false; seek(lo); }
+  else if (c === "KeyW") { lo = Math.max(ev.seg_start, lo - CLIP); hi = Math.min(ev.seg_end - 1, hi + CLIP); draw(); say(lo === ev.seg_start && hi === ev.seg_end - 1 ? "Showing the whole segment." : "Showing more of the segment."); }
+  else if (c === "Enter") save();
+  else if (c === "Escape") { first = ev.first ?? null; last = ev.last ?? null; draw(); say("Unsaved marks discarded."); }
+  else if (c === "KeyX") {
+    if (ev.dropped) return;
+    playing = false;
+    if (!wasX) { confirmX = true; say(`Delete this <b class="${ev.label}">${LABEL[ev.label]}</b> event? Press <kbd>X</kbd> again to delete. You can bring it back with <kbd>Z</kbd>.`, "warn"); return; }
+    edit({action: "drop"}, () => { open(ev); say("Deleted. Press <kbd>Z</kbd> to bring it back, or <kbd>↓</kbd> for the next event.", "warn"); });
+  }
+  else if (c === "KeyI" || c === "KeyR") {
+    const label = c === "KeyI" ? "insert" : "remove", key = `${label}:${frame}`;
+    playing = false;
+    if (dirty()) { say("These marks are not saved. Press <kbd>Enter</kbd> to save or <kbd>Esc</kbd> to discard them first.", "warn"); return; }
+    if (wasAdd !== key) { confirmAdd = key; say(`Add a new <b class="${label}">${LABEL[label]}</b> event at frame ${rel(frame)}? Press <kbd>${c[3]}</kbd> again to add.`, "warn"); return; }
+    add(label);
+  }
+  else if (c === "KeyZ") { if (ev.dropped) edit({action: "restore"}, () => { open(ev); say("Brought back.", "ok"); }); }
+});
+tl.addEventListener("click", e => {
+  const r = tl.getBoundingClientRect();
+  playing = false;
+  seek(lo + Math.min(hi - lo, Math.floor((e.clientX - r.left) / r.width * (hi - lo + 1))));
+});
+$("filter").addEventListener("change", () => { renderList(); $("filter").blur(); });
+window.addEventListener("resize", () => ev && drawTimeline());
+window.addEventListener("beforeunload", e => { if (dirty()) e.preventDefault(); });
+(async () => {
+  const r = await api("/api/events");
+  all = r.events; fps = r.fps;
+  if (!all.length) { $("overall").textContent = "No events yet"; return; }
+  open(all.find(e => !e.dropped && !isDone(e)) || all[0]);
+  renderSpeedKeys();
+  requestAnimationFrame(t => { lastTick = t; tick(t); });
+})();
+</script>
+</body>
+</html>

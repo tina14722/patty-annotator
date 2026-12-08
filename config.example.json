@@ -1,0 +1,19 @@
+{
+  "data_root": "data",
+  "work_dir": "work",
+  "output_dir": "output",
+  "reviewer": "your-name",
+  "fps": 15,
+  "frame_height": 224,
+  "review_height": 540,
+  "label": "Cotton Patty",
+  "pad_seconds": 5,
+  "background_ratio": 0,
+  "background_segment_seconds": 60,
+  "seed": 20261106,
+  "link_frames": "hardlink",
+  "cases": [
+    {"case_id": "cotton_project_01", "dir": "Cotton_project_01"},
+    {"case_id": "cotton_project_02", "dir": "Cotton_project_02"}
+  ]
+}

@@ -1,0 +1,31 @@
+# Local configuration
+config.json
+
+# Videos, SDSC exports, extracted frames, annotations and built datasets
+data/
+work/
+output/
+*.mp4
+*.MP4
+*.mov
+*.avi
+*.mkv
+*.csv
+*.jsonl
+*.zip
+*.tar
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Editors and OS
+.DS_Store
+.vscode/
+.idea/
+
+# Logs
+*.log

@@ -1,0 +1,216 @@
+import json
+import random
+import sys
+from pathlib import Path
+
+import pytest
+from PIL import Image
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from patty import build, report, review_log, segments, validate
+from patty.config import Config
+
+
+def test_merge_touching_windows():
+    assert segments.merge_detections([100, 110, 300], 10, 1000) == [(90, 121), (290, 311)]
+
+
+def test_merge_clamps_to_video():
+    assert segments.merge_detections([2, 998], 10, 1000) == [(0, 13), (988, 1000)]
+
+
+def test_background_avoids_detections_and_covers_phases():
+    windows = [(100, 200), (500, 600)]
+    phases = [("a", 0, 500), ("b", 500, 1000)]
+    picks = segments.sample_background(windows, 1000, phases, 50, 200, random.Random(1))
+    assert {name for _, _, name in picks} == {"a", "b"}
+    for a, b, _ in picks:
+        assert all(b <= x or a >= y for x, y in windows)
+    assert all(p[1] <= q[0] for p, q in zip(picks, picks[1:]))
+
+
+def test_background_is_repeatable():
+    args = ([(100, 200)], 5000, [("a", 0, 5000)], 50, 500)
+    assert segments.sample_background(*args, random.Random(7)) == segments.sample_background(*args, random.Random(7))
+
+
+SEG = {"video": "c_000010_000030", "case_id": "c", "start": 10, "end": 30, "source_type": "sdsc_candidate", "phase": "nasal"}
+
+
+@pytest.fixture
+def log(tmp_path):
+    return review_log.Log(tmp_path / "log.jsonl", "tester")
+
+
+def test_undo_removes_latest_only(log):
+    log.apply(SEG, "event", "I", "insert", 12)
+    log.apply(SEG, "event", "R", "remove", 20)
+    log.apply(SEG, "undo", "U")
+    assert [e["label"] for e in log.state()[SEG["video"]]["events"]] == ["insert"]
+
+
+def test_complete_locks_until_reopened(log):
+    log.apply(SEG, "complete", "N")
+    with pytest.raises(review_log.ReviewError):
+        log.apply(SEG, "event", "I", "insert", 12)
+    log.apply(SEG, "reopen", "O")
+    log.apply(SEG, "event", "I", "insert", 12)
+    assert log.state()[SEG["video"]]["status"] == "in_progress"
+
+
+def test_rejects_frame_outside_segment(log):
+    with pytest.raises(review_log.ReviewError):
+        log.apply(SEG, "event", "I", "insert", 30)
+
+
+def test_unclear_blocks_export_until_finished(log):
+    log.apply(SEG, "unclear", "?", frame=15)
+    assert build.exportable(log.state()) == []
+    log.apply(SEG, "complete", "N")
+    assert len(build.exportable(log.state())) == 1
+
+
+def test_undo_clears_unclear_flag(log):
+    log.apply(SEG, "unclear", "?", frame=15)
+    log.apply(SEG, "undo", "U")
+    assert SEG["video"] not in log.state()
+
+
+def test_log_survives_restart(log):
+    log.apply(SEG, "event", "I", "insert", 12)
+    again = review_log.Log(log.path, "tester")
+    assert len(again.state()[SEG["video"]]["events"]) == 1
+
+
+def test_whole_case_replaces_windows(log):
+    whole = {**SEG, "video": "c_000000_000100", "start": 0, "end": 100, "source_type": "whole_case"}
+    log.apply(SEG, "complete", "N")
+    log.apply(whole, "complete", "N")
+    assert [s["video"] for s in build.exportable(log.state())] == [whole["video"]]
+
+
+def make_cfg(tmp_path):
+    conf = {"data_root": "data", "work_dir": "work", "output_dir": "out", "reviewer": "t", "fps": 15,
+            "frame_height": 224, "review_height": 540, "label": "Cotton Patty", "pad_seconds": 5,
+            "background_ratio": 1, "background_segment_seconds": 60, "seed": 1, "link_frames": "copy",
+            "cases": [{"case_id": "c", "dir": "C"}]}
+    p = tmp_path / "config.json"
+    p.write_text(json.dumps(conf))
+    cfg = Config(p)
+    src = cfg.frames_dir("c", "train")
+    src.mkdir(parents=True)
+    for i in range(40):
+        Image.new("RGB", (398, 224), (i, 0, 0)).save(src / f"{i:06d}.jpg")
+    case = cfg.work_dir / "cases" / "c.json"
+    case.parent.mkdir(parents=True)
+    case.write_text(json.dumps({"timeline": [{"file": "a.mp4", "offset": 0, "path": "a.mp4", "frames": 40}]}))
+    return cfg
+
+
+def test_build_exports_only_finished_and_is_repeatable(tmp_path):
+    cfg = make_cfg(tmp_path)
+    log = review_log.Log(cfg.log_path, "t")
+    log.apply(SEG, "event", "I", "insert", 12)
+    log.apply(SEG, "complete", "N")
+    other = {**SEG, "video": "c_000030_000040", "start": 30, "end": 40}
+    log.apply(other, "event", "R", "remove", 31)
+    build.build(cfg)
+    all_json = cfg.output_dir / "data" / "patty" / "all.json"
+    first = all_json.read_bytes()
+    videos = json.loads(first)
+    assert [v["video"] for v in videos] == [SEG["video"]]
+    assert videos[0]["events"] == [{"frame": 2, "label": "insert", "comment": ""}]
+    assert videos[0]["num_frames"] == 20 and videos[0]["width"] == 398
+    assert validate.validate(cfg) == []
+    build.build(cfg)
+    assert all_json.read_bytes() == first
+
+
+def test_validate_catches_missing_frame(tmp_path):
+    cfg = make_cfg(tmp_path)
+    log = review_log.Log(cfg.log_path, "t")
+    log.apply(SEG, "complete", "N")
+    build.build(cfg)
+    (cfg.output_dir / "frames" / SEG["video"] / "000005.jpg").unlink()
+    assert any("num_frames" in p for p in validate.validate(cfg))
+
+
+def test_continue_absorbs_unlabelled_and_stops_at_labelled(tmp_path):
+    cfg = make_cfg(tmp_path)
+    mk = lambda a, b: segments.make_segment("c", a, b, "sdsc_candidate")
+    segments.save(cfg, [mk(0, 10), mk(12, 14), mk(14, 20), mk(25, 30)])
+    entries = [{"video": "c_000000_000010"}, {"video": "c_000025_000030"}]
+    new, gone = segments.continue_after(cfg, "c_000000_000010", 1, entries, total=40)  # 15 frames -> 25
+    assert (new["start"], new["end"]) == (10, 25)
+    assert gone == ["c_000012_000014", "c_000014_000020"]
+    assert {s["video"] for s in segments.load(cfg)} == {"c_000000_000010", "c_000025_000030", new["video"]}
+    with pytest.raises(ValueError):
+        segments.continue_after(cfg, "c_000010_000025", 1, entries + [{"video": new["video"]}], total=40)
+
+
+def test_span_is_kept_on_a_finished_segment_and_latest_wins(log):
+    eid = log.apply(SEG, "event", "I", "insert", 15)["id"]
+    log.apply(SEG, "complete", "N")
+    log.edit_event(SEG, "span", eid, 12, 18)
+    log.edit_event(SEG, "span", eid, 13, 20)
+    s = log.state()[SEG["video"]]
+    assert s["status"] == "complete"
+    assert (s["events"][0]["first"], s["events"][0]["last"]) == (13, 20)
+    assert s["events"][0]["frame"] == 15
+
+
+def test_span_rejects_bad_ranges(log):
+    eid = log.apply(SEG, "event", "I", "insert", 15)["id"]
+    for first, last in ((18, 12), (9, 15), (15, 30), (None, 15)):
+        with pytest.raises(review_log.ReviewError):
+            log.edit_event(SEG, "span", eid, first, last)
+    with pytest.raises(review_log.ReviewError):
+        log.edit_event(SEG, "span", 999, 12, 18)
+
+
+def test_drop_and_restore(log):
+    eid = log.apply(SEG, "event", "I", "insert", 15)["id"]
+    log.edit_event(SEG, "span", eid, 12, 18)
+    log.edit_event(SEG, "drop", eid)
+    assert log.state()[SEG["video"]]["events"] == []
+    with pytest.raises(review_log.ReviewError):
+        log.edit_event(SEG, "span", eid, 12, 18)
+    log.edit_event(SEG, "restore", eid)
+    assert log.state()[SEG["video"]]["events"][0]["last"] == 18
+
+
+def test_undo_still_removes_the_event_behind_a_span(log):
+    eid = log.apply(SEG, "event", "I", "insert", 15)["id"]
+    log.edit_event(SEG, "span", eid, 12, 18)
+    log.apply(SEG, "undo", "U")
+    assert SEG["video"] not in log.state()
+
+
+def test_build_exports_spans(tmp_path):
+    cfg = make_cfg(tmp_path)
+    log = review_log.Log(cfg.log_path, "t")
+    eid = log.apply(SEG, "event", "I", "insert", 15)["id"]
+    log.apply(SEG, "complete", "N")
+    log.edit_event(SEG, "span", eid, 12, 18)
+    videos = build.build(cfg)
+    assert videos[0]["events"] == [{"frame": 5, "label": "insert", "comment": "", "first": 2, "last": 8}]
+    assert validate.validate(cfg) == []
+
+
+def test_logged_segments_replace_overlapping_queue_entries(log):
+    extended = {**SEG, "video": "c_000005_000030", "start": 5}
+    log.apply(extended, "complete", "N")
+    queue = [segments.make_segment("c", 10, 30, "sdsc_candidate"), segments.make_segment("c", 50, 60, "sdsc_candidate")]
+    merged = segments.with_log(queue, log.state())
+    assert [s["video"] for s in merged] == ["c_000005_000030", "c_000050_000060"]
+
+
+def test_continue_and_extend_ignore_whole_case_segments(tmp_path):
+    cfg = make_cfg(tmp_path)
+    mk = segments.make_segment
+    segments.save(cfg, [mk("c", 0, 40, "whole_case"), mk("c", 10, 20, "sdsc_candidate")])
+    new, gone = segments.continue_after(cfg, "c_000010_000020", 0.5, [], total=40)
+    assert gone == [] and "c_000000_000040" in {s["video"] for s in segments.load(cfg)}
+    assert segments.extend(cfg, new["video"], 0, [])["start"] == 20
+    with pytest.raises(ValueError):
+        segments.extend(cfg, "c_999999_999999", 1, [])

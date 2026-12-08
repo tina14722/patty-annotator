@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cotton Patty Review</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#141517;--panel:#1d1f22;--line:#33373c;--text:#e8e9eb;--dim:#a2a7ad;--accent:#4aa3ff;--insert:#3ecf8e;--remove:#ff7a66;--warn:#ffc857}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,sans-serif;display:grid;grid-template-columns:270px 1fr 290px;height:100vh;overflow:hidden}
+aside{background:var(--panel);overflow:auto;padding:12px}
+#list{border-right:1px solid var(--line)}
+#side{border-left:1px solid var(--line)}
+h2{font-size:13px;color:var(--dim);margin:14px 0 6px;font-weight:600}
+h2:first-child{margin-top:0}
+#overall{font-size:15px;font-weight:600}
+#bar{height:6px;background:var(--line);border-radius:3px;margin:8px 0 10px;overflow:hidden}
+#bar i{display:block;height:100%;background:var(--accent)}
+select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px;margin-bottom:8px}
+.seg{display:flex;justify-content:space-between;gap:6px;width:100%;text-align:left;background:none;border:0;border-radius:6px;color:var(--text);padding:6px 8px;font:inherit;cursor:pointer}
+.seg:hover{background:#2a2d31}
+.seg.on{background:#24384d}
+.seg small{color:var(--dim)}
+.tag{font-size:12px;color:var(--dim);white-space:nowrap}
+.tag.complete{color:var(--insert)}
+.tag.needs_review{color:var(--warn)}
+.tag.in_progress{color:var(--accent)}
+main{display:flex;flex-direction:column;min-width:0;min-height:0;padding:12px;gap:8px}
+#head{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+#title{font-weight:600}
+#info{color:var(--dim);font-variant-numeric:tabular-nums}
+#stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;border-radius:8px;overflow:hidden}
+canvas#view{max-width:100%;max-height:100%}
+#timeline{height:34px;width:100%;display:block;cursor:pointer;background:var(--panel);border-radius:6px}
+#status{min-height:52px;background:var(--panel);border-radius:8px;padding:8px 12px;border-left:4px solid var(--line)}
+#status.pending{border-left-color:var(--accent)}
+#status.ok{border-left-color:var(--insert)}
+#status.warn{border-left-color:var(--warn)}
+#status b{font-size:16px}
+#notebox{display:none;gap:8px;margin-top:6px}
+#notebox.on{display:flex}
+#note{flex:1;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px}
+.ev{display:flex;justify-content:space-between;gap:8px;padding:5px 6px;border-radius:6px;cursor:pointer}
+.ev:hover{background:#2a2d31}
+.insert{color:var(--insert)}
+.remove{color:var(--remove)}
+.muted{color:var(--dim)}
+table{width:100%;border-collapse:collapse}
+td{padding:3px 0;vertical-align:top}
+kbd{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 6px;font:12px ui-monospace,Menlo,monospace;white-space:nowrap}
+td:first-child{width:84px}
+#speedkeys{display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:4px 10px;margin-bottom:8px}
+#speedkeys label{white-space:nowrap;font-size:12.5px}
+#speedkeys input{width:38px;background:#141517;color:inherit;border:1px solid #33373c;border-radius:4px;padding:1px 3px;font:inherit}
+#speedkeys button{grid-column:1/-1;background:none;border:1px solid #33373c;border-radius:4px;color:#a2a7ad;font:inherit;font-size:12px;cursor:pointer;padding:2px}
+</style>
+</head>
+<body>
+<aside id="list">
+  <div id="overall">Loading…</div>
+  <div id="bar"><i></i></div>
+  <select id="filter" aria-label="Filter segments">
+    <option value="all">All segments</option>
+    <option value="todo">Not finished</option>
+    <option value="needs_review">Needs review</option>
+    <option value="complete">Finished</option>
+    <option value="empty">No events (check for missed labels)</option>
+  </select>
+  <div id="segs"></div>
+</aside>
+<main>
+  <div id="head"><div id="title"></div><div id="info"></div></div>
+  <div id="stage"><canvas id="view" width="960" height="540"></canvas></div>
+  <canvas id="timeline" height="34"></canvas>
+  <div id="status" role="status" aria-live="polite">
+    <div id="msg"></div>
+    <div id="notebox"><input id="note" autocomplete="off"><span class="muted">Enter to save, Esc to cancel</span></div>
+  </div>
+</main>
+<aside id="side">
+  <h2>Records in this segment</h2>
+  <div id="events"></div>
+  <h2>Labeling</h2>
+  <table>
+    <tr><td><kbd>I</kbd></td><td>Insert</td></tr>
+    <tr><td><kbd>R</kbd></td><td>Remove</td></tr>
+    <tr><td><kbd>X</kbd></td><td>Neither (add a reason)</td></tr>
+    <tr><td><kbd>?</kbd></td><td>Unclear, flag for review</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>Save</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Cancel</td></tr>
+    <tr><td><kbd>C</kbd></td><td>Add a note to an event</td></tr>
+    <tr><td><kbd>U</kbd></td><td>Undo last record</td></tr>
+    <tr><td><kbd>N</kbd></td><td>Finish segment (press twice)</td></tr>
+    <tr><td><kbd>O</kbd></td><td>Reopen a finished segment</td></tr>
+  </table>
+  <h2>Playback</h2>
+  <table>
+    <tr><td><kbd>Space</kbd></td><td>Play or pause</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Step one frame</td></tr>
+    <tr><td><kbd>⇧←</kbd> <kbd>⇧→</kbd></td><td>Step one second</td></tr>
+    <tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>Slower or faster (0.25× to 10×)</td></tr>
+    <tr><td><kbd>1</kbd> … <kbd>9</kbd></td><td>Set speed (change below)</td></tr>
+    <tr><td><kbd>B</kbd></td><td>Replay from start</td></tr>
+    <tr><td><kbd>D</kbd></td><td>Show or hide SDSC boxes</td></tr>
+  </table>
+  <h2>Speed shortcuts</h2>
+  <div id="speedkeys"></div>
+</aside>
+<script>
+const $ = id => document.getElementById(id);
+const view = $("view"), ctx = view.getContext("2d"), tl = $("timeline"), tctx = tl.getContext("2d");
+// Number keys 1-9 set the playback speed. Each key's speed can be changed below; it is kept in this browser.
+const SPEED_STORE = "patty_speed_keys";
+const speedKeys = Object.assign({1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9}, JSON.parse(localStorage.getItem(SPEED_STORE) || "{}"));
+function renderSpeedKeys() {
+  const box = document.getElementById("speedkeys"); box.replaceChildren();
+  for (let k = 1; k <= 9; k++) {
+    const row = document.createElement("label");
+    row.innerHTML = `<kbd>${k}</kbd> <input type="number" min="0.05" max="16" step="0.05" value="${speedKeys[k]}"> ×`;
+    const inp = row.querySelector("input");
+    inp.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Enter" || e.key === "Escape") inp.blur(); });
+    inp.addEventListener("change", () => {
+      const v = Number(inp.value);
+      if (!(v >= 0.05 && v <= 16)) { inp.value = speedKeys[k]; return; }
+      speedKeys[k] = v; localStorage.setItem(SPEED_STORE, JSON.stringify(speedKeys));
+    });
+    box.append(row);
+  }
+  const reset = document.createElement("button"); reset.textContent = "Reset to default (1–9 = 1×–9×)";
+  reset.onclick = () => { localStorage.removeItem(SPEED_STORE); for (let k = 1; k <= 9; k++) speedKeys[k] = k; renderSpeedKeys(); reset.blur(); };
+  box.append(reset);
+}
+const SPEEDS = [0.25, 0.5, 1, 2, 3, 5, 8, 10];
+const LABEL = {insert: "Insert", remove: "Remove"};
+const STATUS = {pending: "To do", in_progress: "In progress", needs_review: "Needs review", complete: "Finished"};
+const SOURCE = {sdsc_candidate: "Candidate", random_background: "Background", whole_case: "Whole case"};
+let S = null, seg = null, frame = 0, playing = false, speed = 1, showBoxes = true;
+let pending = null, confirmN = false, noteMode = null, lastTick = 0, carry = 0, lastSaved = 0, drawn = -1;
+const cache = new Map();
+
+async function api(path, body) {
+  const res = await fetch(path, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : undefined);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Request failed");
+  return data;
+}
+function say(html, kind = "") { $("msg").innerHTML = html; $("status").className = kind; }
+function clock(f) {
+  const s = Math.floor(f / S.fps), p = n => String(n).padStart(2, "0");
+  return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`;
+}
+function img(n) {
+  let im = cache.get(n);
+  if (!im) {
+    im = new Image();
+    im.onerror = () => cache.delete(n);
+    im.src = `/frame/${seg.case_id}/${n}.jpg`;
+    cache.set(n, im);
+  }
+  return im;
+}
+function prefetch() {
+  for (let i = 1, ahead = Math.max(45, Math.ceil(S.fps * speed * 2)); i <= ahead; i++) if (frame + i < seg.end) img(frame + i);
+  if (cache.size > 900) for (const k of cache.keys()) { if (Math.abs(k - frame) > 300) cache.delete(k); }
+}
+function draw() {
+  if (!seg) return;
+  $("info").textContent = `Segment frame ${frame - seg.start} / ${seg.end - seg.start - 1} · Case frame ${frame} · ${clock(frame)} · ${speed}× · Boxes ${showBoxes ? "on" : "off"}`;
+  const im = img(frame);
+  if (!im.complete || !im.naturalWidth) { im.onload = draw; im.onerror = () => { cache.delete(frame); setTimeout(draw, 200); }; return; }
+  if (view.width !== im.naturalWidth) { view.width = im.naturalWidth; view.height = im.naturalHeight; }
+  ctx.drawImage(im, 0, 0);
+  drawn = frame;
+  if (showBoxes) {
+    ctx.strokeStyle = "#ffe14d"; ctx.lineWidth = 2; ctx.fillStyle = "#ffe14d"; ctx.font = "14px sans-serif";
+    for (const [x, y, w, h, c] of seg.boxes[frame] || []) {
+      const X = (x - w / 2) * view.width, Y = (y - h / 2) * view.height;
+      ctx.strokeRect(X, Y, w * view.width, h * view.height);
+      ctx.fillText(c.toFixed(2), X + 3, Y + 15);
+    }
+  }
+  drawTimeline();
+  prefetch();
+}
+function drawTimeline() {
+  const w = tl.clientWidth, h = 34, n = seg.end - seg.start;
+  if (tl.width !== w) tl.width = w;
+  const x = f => (f - seg.start) / Math.max(1, n - 1) * (w - 1);
+  tctx.clearRect(0, 0, w, h);
+  tctx.fillStyle = "#6b5e1f";
+  for (const f of Object.keys(seg.boxes)) tctx.fillRect(x(+f), 6, 1.5, 8);
+  for (const e of seg.events) {
+    tctx.fillStyle = e.label === "insert" ? "#3ecf8e" : "#ff7a66";
+    if (e.first != null) { tctx.globalAlpha = .45; tctx.fillRect(x(e.first), 2, Math.max(3, x(e.last) - x(e.first) + 1), 30); tctx.globalAlpha = 1; }
+    tctx.fillRect(x(e.frame) - 1, 2, 3, 30);
+  }
+  for (const e of [...seg.not_events, ...seg.unclear]) { tctx.fillStyle = "#a2a7ad"; tctx.fillRect(x(e.frame), 18, 2, 12); }
+  tctx.fillStyle = "#ffffff"; tctx.fillRect(x(frame) - 1, 0, 2, h);
+}
+function seek(f) {
+  frame = Math.min(seg.end - 1, Math.max(seg.start, f));
+  if (pending) { pending.frame = frame; showPending(); }
+  draw();
+  saveProgress();
+}
+function saveProgress(force) {
+  const now = Date.now();
+  if (!force && now - lastSaved < 1500) return;
+  lastSaved = now;
+  api("/api/progress", {video: seg.video, frame}).catch(() => {});
+}
+function tick(t) {
+  if (playing) {
+    carry = Math.min(carry + (t - lastTick) / 1000 * S.fps * speed, Math.max(1, S.fps * speed * 0.1));
+    const step = Math.floor(carry);
+    if (step > 0 && drawn === frame) {
+      carry -= step;
+      frame = Math.min(seg.end - 1, frame + step);
+      if (frame === seg.end - 1) { playing = false; say("End of segment. If there are no more events, press <kbd>N</kbd>."); }
+      draw();
+      saveProgress();
+    }
+  }
+  lastTick = t;
+  requestAnimationFrame(tick);
+}
+function showPending() {
+  say(`About to record: <b class="${pending.label}">${LABEL[pending.label]}</b> at segment frame <b>${pending.frame - seg.start}</b> (case frame ${pending.frame}). Use ← → to adjust, <kbd>Enter</kbd> to save, <kbd>Esc</kbd> to cancel.`, "pending");
+}
+function renderEvents() {
+  const rows = [
+    ...seg.events.map(e => ({f: e.first ?? e.frame, html: `<span class="${e.label}">${LABEL[e.label]}</span>${e.first != null ? ` <small class="muted">${e.first - seg.start}–${e.last - seg.start} (${e.last - e.first + 1} frames)</small>` : ""}`, note: e.note})),
+    ...seg.not_events.map(e => ({f: e.frame, html: `<span class="muted">Neither</span>`, note: e.note})),
+    ...seg.unclear.map(e => ({f: e.frame, html: `<span class="muted">Unclear</span>`, note: e.note})),
+  ].sort((a, b) => a.f - b.f);
+  const box = $("events");
+  box.replaceChildren();
+  if (!rows.length) { box.innerHTML = `<div class="muted">No records yet</div>`; return; }
+  for (const r of rows) {
+    const d = document.createElement("div");
+    d.className = "ev";
+    d.innerHTML = `<span>${r.html}</span><span class="muted">Frame ${r.f - seg.start}</span>`;
+    if (r.note) d.title = r.note;
+    d.onclick = () => { playing = false; seek(r.f); };
+    box.append(d);
+  }
+}
+function renderList() {
+  const done = S.segments.filter(s => s.status === "complete").length;
+  const flagged = S.segments.filter(s => s.status === "needs_review").length;
+  $("overall").textContent = `Finished ${done} / ${S.segments.length}` + (flagged ? ` · Needs review ${flagged}` : "");
+  $("bar").firstElementChild.style.width = `${done / S.segments.length * 100}%`;
+  const f = $("filter").value;
+  const box = $("segs");
+  box.replaceChildren();
+  for (const s of S.segments) {
+    if (f === "empty" ? s.n_events !== 0 : f === "todo" ? s.status === "complete" : f !== "all" && s.status !== f) continue;
+    const b = document.createElement("button");
+    b.className = "seg" + (seg && s.video === seg.video ? " on" : "");
+    b.innerHTML = `<span>${s.case_id} ${clock(s.start)}<br><small>${SOURCE[s.source_type]} · ${Math.round((s.end - s.start) / S.fps)} s</small></span><span class="tag ${s.status}">${STATUS[s.status]}${s.n_events ? " · " + s.n_events : ""}</span>`;
+    b.onclick = () => { b.blur(); open(s.video); };
+    box.append(b);
+  }
+  box.querySelector(".on")?.scrollIntoView({block: "nearest"});
+}
+async function open(video, at) {
+  playing = false; pending = null; confirmN = false; closeNote();
+  cache.clear();
+  seg = await api(`/api/segment?video=${encodeURIComponent(video)}`);
+  frame = at != null && at >= seg.start && at < seg.end ? at : seg.start;
+  $("title").textContent = `${seg.video} · ${SOURCE[seg.source_type]}${seg.phase ? " · " + seg.phase : ""}`;
+  renderEvents(); renderList(); draw(); saveProgress(true);
+  say(seg.status === "complete" ? "This segment is finished. Press <kbd>O</kbd> to change it." : "Press <kbd>Space</kbd> to play. Pause at an action, then press <kbd>I</kbd> or <kbd>R</kbd>.");
+}
+async function act(body, done) {
+  try {
+    const r = await api("/api/action", {video: seg.video, frame, ...body});
+    seg = r.segment; S = r.state;
+    renderEvents(); renderList(); drawTimeline();
+    if (done) done();
+  } catch (e) { say(e.message, "warn"); }
+}
+function openNote(mode, placeholder) {
+  noteMode = mode; playing = false;
+  $("notebox").classList.add("on");
+  $("note").value = ""; $("note").placeholder = placeholder; $("note").focus();
+}
+function closeNote() { noteMode = null; $("notebox").classList.remove("on"); $("note").blur(); }
+function nextTodo() {
+  const i = S.segments.findIndex(s => s.video === seg.video);
+  const rest = [...S.segments.slice(i + 1), ...S.segments.slice(0, i)];
+  return rest.find(s => s.status !== "complete" && s.status !== "needs_review");
+}
+$("note").addEventListener("keydown", e => {
+  e.stopPropagation();
+  if (e.isComposing) return;
+  if (e.key === "Escape") { closeNote(); if (pending) showPending(); else say("Canceled."); }
+  if (e.key !== "Enter") return;
+  const text = $("note").value.trim();
+  if (noteMode === "reason") {
+    if (!text) { say("Please add a reason, for example: only the camera moved.", "warn"); return; }
+    closeNote();
+    act({action: "not_event", key: "X", note: text}, () => say(`Recorded: Neither (${text.replace(/</g, "&lt;")}) at segment frame ${frame - seg.start}.`, "ok"));
+  } else {
+    pending.note = text; closeNote(); showPending();
+  }
+});
+document.addEventListener("keydown", e => {
+  if (!seg || noteMode || e.metaKey || e.ctrlKey || e.altKey) return;
+  const c = e.code;
+  const wasConfirm = confirmN;
+  if (c !== "KeyN") confirmN = false;
+  if (["Space", "ArrowLeft", "ArrowRight", "Slash", "BracketLeft", "BracketRight"].includes(c)) e.preventDefault();
+  if (c === "Space") { playing = !playing; carry = 0; if (!playing) saveProgress(true); }
+  else if (c === "ArrowLeft") { playing = false; seek(frame - (e.shiftKey ? S.fps : 1)); }
+  else if (c === "ArrowRight") { playing = false; seek(frame + (e.shiftKey ? S.fps : 1)); }
+  else if (c === "BracketLeft") { speed = [...SPEEDS].reverse().find(v => v < speed) ?? SPEEDS[0]; carry = 0; draw(); }
+  else if (c === "BracketRight") { speed = SPEEDS.find(v => v > speed) ?? SPEEDS[SPEEDS.length - 1]; carry = 0; draw(); }
+  else if (/^Digit[1-9]$/.test(c)) { speed = speedKeys[c.slice(5)]; carry = 0; draw(); }
+  else if (c === "KeyD") { showBoxes = !showBoxes; draw(); }
+  else if (c === "KeyB") { playing = false; pending = null; seek(seg.start); say("Back to the start. Press <kbd>Space</kbd> to play."); }
+  else if (c === "KeyI" || c === "KeyR") {
+    if (seg.status === "complete") { say("This segment is finished. Press <kbd>O</kbd> to reopen it first.", "warn"); return; }
+    playing = false;
+    pending = {label: c === "KeyI" ? "insert" : "remove", frame, key: c === "KeyI" ? "I" : "R", note: ""};
+    showPending();
+  }
+  else if (c === "KeyC") {
+    if (pending) openNote("note", "Note");
+    else say("Press <kbd>I</kbd> or <kbd>R</kbd> first, then <kbd>C</kbd> to add a note.", "warn");
+  }
+  else if (c === "Enter") {
+    if (!pending) return;
+    const p = pending; pending = null;
+    act({action: "event", key: p.key, label: p.label, frame: p.frame, note: p.note},
+        () => say(`Saved: <b class="${p.label}">${LABEL[p.label]}</b> at segment frame ${p.frame - seg.start}. Press <kbd>U</kbd> to undo.`, "ok"));
+  }
+  else if (c === "Escape") { if (pending) { pending = null; say("Canceled. Nothing was recorded."); } }
+  else if (c === "KeyX") {
+    if (seg.status === "complete") { say("This segment is finished. Press <kbd>O</kbd> to reopen it first.", "warn"); return; }
+    pending = null; say(`Neither, at segment frame ${frame - seg.start}. Add a reason:`, "pending"); openNote("reason", "For example: only the camera moved");
+  }
+  else if (c === "Slash") {
+    pending = null; playing = false;
+    act({action: "unclear", key: "?"}, () => say("Flagged for review. This segment stays out of the dataset until it is finished.", "warn"));
+  }
+  else if (c === "KeyU") {
+    pending = null;
+    act({action: "undo", key: "U"}, () => say("Undid the last record.", "ok"));
+  }
+  else if (c === "KeyO") {
+    act({action: "reopen", key: "O"}, () => say("Segment reopened. Press <kbd>N</kbd> when you are done.", "ok"));
+  }
+  else if (c === "KeyN") {
+    if (pending) { say("One record is not saved yet. Press <kbd>Enter</kbd> to save or <kbd>Esc</kbd> to cancel.", "warn"); return; }
+    if (seg.status === "complete") { say("This segment is already finished."); return; }
+    if (!wasConfirm) {
+      confirmN = true; playing = false;
+      say(`${seg.events.length} event(s) recorded in this segment. No other events? Press <kbd>N</kbd> again to confirm.`, "pending");
+      return;
+    }
+    confirmN = false;
+    act({action: "complete", key: "N"}, () => {
+      const next = nextTodo();
+      if (next) open(next.video); else say("All segments are done.", "ok");
+    });
+  }
+});
+tl.addEventListener("click", e => {
+  const r = tl.getBoundingClientRect();
+  playing = false;
+  seek(seg.start + Math.round((e.clientX - r.left) / r.width * (seg.end - seg.start - 1)));
+});
+$("filter").addEventListener("change", () => { renderList(); $("filter").blur(); });
+window.addEventListener("resize", () => seg && drawTimeline());
+window.addEventListener("beforeunload", () => seg && navigator.sendBeacon("/api/progress", new Blob([JSON.stringify({video: seg.video, frame})], {type: "application/json"})));
+(async () => {
+  S = await api("/api/state");
+  renderList();
+  const p = S.progress;
+  const first = S.segments.find(s => s.status !== "complete" && s.status !== "needs_review") || S.segments[0];
+  if (p && S.segments.some(s => s.video === p.video)) await open(p.video, p.frame);
+  else await open(first.video);
+  renderSpeedKeys();
+  requestAnimationFrame(t => { lastTick = t; tick(t); });
+})();
+</script>
+</body>
+</html>
