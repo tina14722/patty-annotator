@@ -51,15 +51,24 @@ pip install -r requirements.txt
 python3 -m pytest tests            # all tests should pass
 ```
 
-All commands below are run from the repository root with the virtual environment active.
+A ZIP downloaded from GitHub unzips to `patty-annotator-main`, so use that folder name instead. All commands below are run from the repository root with the virtual environment active. In a new terminal, run `source .venv/bin/activate` again.
+
+The short path for a new user is:
+
+```
+python3 run.py setup     # create config.json and the folders, print their full paths
+# set "reviewer" in config.json, copy videos and SDSC CSVs into the printed folders
+python3 run.py check     # every line should say OK; it prints the next command
+python3 run.py extract
+python3 run.py segments
+python3 run.py review
+```
+
+`README.md` contains the same steps written for people who do not use an AI assistant. Keep both files consistent.
 
 ## 6. Configure
 
-```
-cp config.example.json config.json
-```
-
-Then edit `config.json`. `config.json` is git-ignored.
+`python3 run.py setup` copies `config.example.json` to `config.json` if it does not exist yet. Then edit `config.json`, which is git-ignored. Run `setup` again after changing `cases`, so that the new folders are created. It never overwrites files.
 
 | Key | Meaning |
 |---|---|
@@ -80,7 +89,7 @@ To reproduce the same segments as another annotator, keep `fps`, `label`, `pad_s
 
 ## 7. Put the data in place
 
-For every case in `cases`:
+`python3 run.py setup` creates these folders, each with a `PUT_..._HERE.txt` note, plus a `shared_labels/` folder next to `config.json`. It prints the absolute path of every folder. For every case in `cases`:
 
 ```
 data/
@@ -88,6 +97,8 @@ data/
     video/   all .mp4 files of the case (extension .mp4 or .MP4)
     sdsc/    exactly one *ToolBoundingBoxes.csv and one *Breakdown.csv
 ```
+
+`python3 run.py check` reports, for each case, `OK`, `MISSING`, or `PROBLEM` for the videos, both SDSC CSVs, and the match between video file names and the CSV. It also reports whether `ffmpeg` and `ffprobe` are installed. It exits with code 1 if there is a problem. When everything is in place, it prints the next command (`extract`, `segments`, or `review`, depending on what has been done). If `shared_labels/` holds a `.jsonl` file that has not been imported, it says so.
 
 Requirements checked by the program:
 
@@ -180,8 +191,8 @@ The labels are a single file: `<output_dir>/metadata/review_log.jsonl` (by defau
 
 1. Install and configure as in sections 5 and 6, using the sender's `cases` and settings. Set `reviewer` to your own name.
 2. Put your own copy of the videos in `data/<dir>/video/` and the received CSVs in `data/<dir>/sdsc/`.
-3. If `output/metadata/review_log.jsonl` already exists, back it up first. Then copy the received file to `output/metadata/review_log.jsonl`.
-4. Run `python3 run.py extract`, `python3 run.py segments`, and `python3 run.py review`.
+3. Put the received `review_log.jsonl` in `shared_labels/` and run `python3 run.py import-labels`. Alternatively, use `--file <path>` to import a file from somewhere else. The command checks that the file is a valid log whose cases are all in `config.json`. Then it copies the file to `output/metadata/review_log.jsonl`. An existing, different log is first moved to `output/metadata/review_log.backup-<date>-<time>.jsonl`. Importing the same file twice changes nothing.
+4. Run `python3 run.py check`, then `extract`, `segments`, and `review` as it suggests.
 
 The server merges the log into the queue. Segments that exist in the log (including ones the sender extended) are shown with their labels. Unlabelled queue segments that overlap them are hidden, so the receiver sees the same segment list as the sender.
 
@@ -248,7 +259,8 @@ One JSON object per line. Common fields: `id` (increasing), `ts`, `reviewer`, `v
 
 | Symptom | Cause / fix |
 |---|---|
-| `Config file not found` | Copy `config.example.json` to `config.json` |
+| `Config file not found` | Run `python3 run.py setup` |
+| `check` shows `MISSING` or `PROBLEM` | Follow the message: it names the folder or file to fix |
 | `No review queue yet` | Run `extract`, then `segments` |
 | `expected one *ToolBoundingBoxes.csv ...` | The case's `sdsc/` folder is missing a CSV or has more than one |
 | `SDSC names files not on disk` / `no SDSC boxes for ...` | The video file names in `video/` differ from the CSV's `Video File Name` |

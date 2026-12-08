@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Command line entry point. See README.md for the workflow."""
 import argparse
+import shutil
 import sys
 from pathlib import Path
 
@@ -13,6 +14,10 @@ def main():
     ap.add_argument("--config", default=str(Path(__file__).parent / "config.json"))
     ap.add_argument("--output", default=None, help="use another output folder, e.g. for a demo run")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("setup", help="create config.json and the folders for videos, SDSC CSVs and received labels")
+    sub.add_parser("check", help="check that videos and SDSC CSVs are in place")
+    il = sub.add_parser("import-labels", help="use a review_log.jsonl received from another annotator")
+    il.add_argument("--file", default=None, help="label file to import (default: the one in shared_labels/)")
     a = sub.add_parser("align-check")
     a.add_argument("--case", required=True)
     a.add_argument("--n", type=int, default=6)
@@ -34,8 +39,36 @@ def main():
     sc.add_argument("--n", type=int, default=20)
     args = ap.parse_args()
     if not Path(args.config).exists():
-        sys.exit(f"Config file not found: {args.config}\nCopy config.example.json to config.json and edit it.")
+        if args.cmd != "setup":
+            sys.exit(f"Config file not found: {args.config}\nRun `python3 run.py setup` first.")
+        shutil.copyfile(Path(__file__).parent / "config.example.json", args.config)
+        print(f"Created {Path(args.config).resolve()} from config.example.json.")
     cfg = Config(args.config, args.output)
+    if args.cmd == "setup":
+        from patty import workspace
+        made = workspace.setup(cfg)
+        print("\nThese folders are ready:")
+        for c in cfg.cases:
+            print(f"\n  {c['case_id']}")
+            print(f"    videos (.mp4)  ->  {cfg.video_dir(c['case_id'])}")
+            print(f"    SDSC CSVs      ->  {cfg.sdsc_dir(c['case_id'])}")
+        print(f"\n  Received labels (optional)  ->  {made[-1]}")
+        print(f"\nOpen {Path(args.config).resolve()} and set \"reviewer\" to your name.")
+        print("Then copy the files into the folders above and run: python3 run.py check")
+        return
+    if args.cmd == "check":
+        from patty import workspace
+        lines, problems = workspace.check(cfg)
+        print("\n".join(lines))
+        sys.exit(1 if problems else 0)
+    if args.cmd == "import-labels":
+        from patty import workspace
+        try:
+            print(workspace.import_labels(cfg, args.file))
+        except ValueError as err:
+            sys.exit(str(err))
+        print("Next: python3 run.py check")
+        return
     if args.cmd == "align-check":
         from patty import align
         out = cfg.work_dir / "align" / f"{args.case}.jpg"

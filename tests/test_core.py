@@ -230,3 +230,39 @@ def test_only_known_actions_are_recorded(log):
     for action in ("not_event", "unclear"):
         with pytest.raises(review_log.ReviewError):
             log.apply(SEG, action, frame=15)
+
+
+def test_setup_and_check_find_missing_and_mismatched_files(tmp_path):
+    from patty import workspace
+    cfg = make_cfg(tmp_path)
+    workspace.setup(cfg)
+    assert (cfg.video_dir("c") / workspace.VIDEO_NOTE).exists() and (tmp_path / "shared_labels").is_dir()
+    lines, problems = workspace.check(cfg)
+    assert problems >= 3 and any("no .mp4 files" in l for l in lines)
+    (cfg.video_dir("c") / "a.mp4").write_bytes(b"")
+    (cfg.video_dir("c") / "b.mp4").write_bytes(b"")
+    (cfg.sdsc_dir("c") / "C-Breakdown.csv").write_text("x\n")
+    (cfg.sdsc_dir("c") / "C-ToolBoundingBoxes.csv").write_text("Video File Name,Frame Number\na.mp4,1\n")
+    lines, problems = workspace.check(cfg)
+    assert any("in video/ but not named in the CSV: b.mp4" in l for l in lines)
+    (cfg.video_dir("c") / "b.mp4").unlink()
+    lines, problems = workspace.check(cfg)
+    assert any("names  OK" in l for l in lines) and not any("MISSING  no .mp4" in l for l in lines)
+
+
+def test_import_labels_backs_up_existing_log(tmp_path):
+    from patty import workspace
+    cfg = make_cfg(tmp_path)
+    workspace.setup(cfg)
+    mine = review_log.Log(cfg.log_path, "me")
+    mine.apply(SEG, "complete", "N")
+    theirs = review_log.Log(tmp_path / "shared_labels" / "review_log.jsonl", "them")
+    theirs.apply(SEG, "event", "I", "insert", 15, first=12, last=18)
+    workspace.import_labels(cfg)
+    assert cfg.log_path.read_bytes() == theirs.path.read_bytes()
+    assert len(list(cfg.log_path.parent.glob("review_log.backup-*.jsonl"))) == 1
+    assert "Nothing changed" in workspace.import_labels(cfg)
+    bad = review_log.Log(tmp_path / "other.jsonl", "x")
+    bad.apply({**SEG, "case_id": "zz"}, "complete", "N")
+    with pytest.raises(ValueError):
+        workspace.import_labels(cfg, bad.path)

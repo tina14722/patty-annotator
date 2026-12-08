@@ -12,6 +12,7 @@ frames/
 frames_review/
 frames_train/
 resource/
+shared_labels/
 
 # Data files, wherever they are
 *.mp4
