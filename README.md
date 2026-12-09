@@ -26,7 +26,16 @@ The app is not registered with Apple or Microsoft, so your computer asks you to 
 
 1. Double-click the downloaded `.zip` file to unzip it, then drag **Patty Annotator** into your **Applications** folder.
 2. Double-click **Patty Annotator**. A message says it cannot be verified. Click **Done** (or **Cancel**).
-3. Open **System Settings → Privacy & Security**. Scroll down to the message about "Patty Annotator" and click **Open Anyway**. Confirm with your password, then click **Open Anyway** again.
+
+   <img src="docs/images/mac-not-opened.png" alt="Patty Annotator Not Opened message with Move to Trash and Done buttons" width="260">
+
+   Do not click **Move to Trash**.
+
+3. Open **System Settings → Privacy & Security**. Scroll down to the **Security** section, find the message about "Patty Annotator" and click **Open Anyway**. Confirm with your password, then click **Open Anyway** again.
+
+   <img src="docs/images/mac-open-anyway.png" alt="Security section of Privacy &amp; Security settings with the Open Anyway button" width="500">
+
+   After this, the app opens normally with a double-click.
 
    On macOS 14 or older, you can instead right-click the app, choose **Open**, then click **Open**.
 
