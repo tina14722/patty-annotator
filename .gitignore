@@ -24,6 +24,7 @@ shared_labels/
 *.jpg
 *.jpeg
 *.png
+!docs/images/*.png
 *.csv
 *.jsonl
 *.zip
