@@ -3,3 +3,4 @@ numpy
 opencv-python-headless
 Pillow
 pytest
+pyobjc-framework-Cocoa; sys_platform == "darwin"

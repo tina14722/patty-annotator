@@ -39,6 +39,17 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           "dist/Patty Annotator.app/Contents/MacOS/Patty Annotator" --workspace "$RUNNER_TEMP/ws" --smoke-test
+          # The normal launch runs the Cocoa event loop; check that it serves pages and quits from the page.
+          "dist/Patty Annotator.app/Contents/MacOS/Patty Annotator" --workspace "$RUNNER_TEMP/ws2" --no-browser &
+          pid=$!
+          for i in $(seq 1 60); do
+            url=$(grep -o 'http://127.0.0.1:[0-9]*/' "$RUNNER_TEMP/ws2/app.log" 2>/dev/null | tail -1)
+            [ -n "$url" ] && curl -sf "${url}api/hello" && break
+            sleep 1
+          done
+          curl -sf -X POST -H 'Content-Type: application/json' -d '{}' "${url}api/quit"
+          for i in $(seq 1 20); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          if kill -0 $pid 2>/dev/null; then echo "App did not quit"; kill $pid; exit 1; fi
           ditto -c -k --keepParent "dist/Patty Annotator.app" "${{ matrix.asset }}"
       - name: Smoke test and package (Windows)
         if: runner.os == 'Windows'

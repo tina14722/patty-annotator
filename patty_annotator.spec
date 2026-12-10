@@ -16,9 +16,8 @@ if sys.platform == "darwin":
         name=f"{NAME}.app",
         bundle_identifier="io.github.tina14722.patty-annotator",
         info_plist={
-            # Runs without a Dock icon; the browser page is the interface and has a Quit button.
-            "LSUIElement": True,
-            "CFBundleShortVersionString": "1.0.0",
+            "CFBundleShortVersionString": "1.0.1",
+            "NSHighResolutionCapable": True,
         },
     )
 else:

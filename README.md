@@ -44,7 +44,7 @@ The app is not registered with Apple or Microsoft, so your computer asks you to 
 1. Right-click the downloaded `.zip` file, choose **Extract All…**, and open the extracted folder.
 2. Double-click **Patty Annotator.exe**. If a blue window says "Windows protected your PC", click **More info**, then **Run anyway**.
 
-The app opens a page in your web browser. That page is the app. There is no separate window. If you close the browser tab, double-click the app again to bring the page back.
+The app opens a page in your web browser. That page is the app. There is no separate window. If you close the browser tab, double-click the app again to bring the page back. On a Mac you can also click the Patty Annotator icon in the Dock.
 
 ## 3. Follow the steps on the home page
 
@@ -77,7 +77,9 @@ All your labels are in one file, `review_log.jsonl`. On the home page, click **S
 
 ## 6. Quit
 
-Click **Quit Patty Annotator** at the bottom of the home page. To continue later, open the app again. It returns to where you stopped.
+Click **Quit Patty Annotator** at the bottom of the home page. On a Mac you can also right-click the Patty Annotator icon in the Dock and choose **Quit**, or press `⌘Q` while the app is active. Closing the browser tab does not quit the app.
+
+To continue later, open the app again. It returns to where you stopped. Your labels are saved as you go.
 
 ---
 
@@ -96,7 +98,7 @@ Click **Open** next to "Your work folder" on the home page to see it. Preparing 
 |---|---|
 | A red line in step 2 | Read it: it names the folder and the file that is missing, or the video names that do not match the SDSC file. Fix it and click **Check again**. |
 | "Failed" in step 4 | Check that the videos play normally on your computer, then click **Prepare videos** again. Already prepared files are skipped. |
-| The page does not open | Open the app again. If it is already running, this reopens the page. |
+| The page does not open | Open the app again, or on a Mac click its icon in the Dock. If it is already running, this reopens the page. |
 | Keys do nothing on the labeling page | Click on the video once, or press `Esc`. |
 
 ---
