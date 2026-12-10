@@ -41,7 +41,7 @@ def _recall(cfg, case, done):
     if not whole:
         return None
     tl = sdsc.build_timeline(cfg, case)
-    hits = [b["frame"] for b in sdsc.read_boxes(cfg.sdsc_dir(case)) if b["label"] == cfg.label]
+    hits = [b["frame"] for b in sdsc.read_boxes(cfg.boxes_csv(case)) if b["label"] == cfg.label]
     windows = seglib.merge_detections(hits, int(cfg.pad_seconds * cfg.fps), sdsc.total_frames(tl))
     out = {}
     for label in ("insert", "remove"):

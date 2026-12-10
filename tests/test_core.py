@@ -86,8 +86,7 @@ def test_whole_case_replaces_windows(log):
 def make_cfg(tmp_path):
     conf = {"data_root": "data", "work_dir": "work", "output_dir": "out", "reviewer": "t", "fps": 15,
             "frame_height": 224, "review_height": 540, "label": "Cotton Patty", "pad_seconds": 5,
-            "background_ratio": 1, "background_segment_seconds": 60, "seed": 1, "link_frames": "copy",
-            "cases": [{"case_id": "c", "dir": "C"}]}
+            "background_ratio": 1, "background_segment_seconds": 60, "seed": 1, "link_frames": "copy"}
     p = tmp_path / "config.json"
     p.write_text(json.dumps(conf))
     cfg = Config(p)
@@ -232,22 +231,51 @@ def test_only_known_actions_are_recorded(log):
             log.apply(SEG, action, frame=15)
 
 
-def test_setup_and_check_find_missing_and_mismatched_files(tmp_path):
+def _csvs(folder, prefix, videos):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / f"{prefix}-Surgery-Breakdown.csv").write_text("x\n")
+    rows = "".join(f"{v},1\n" for v in videos)
+    (folder / f"{prefix}-Surgery-ToolBoundingBoxes.csv").write_text("Video File Name,Frame Number\n" + rows)
+
+
+def test_cases_are_found_from_sdsc_files_in_any_number(tmp_path):
     from patty import workspace
     cfg = make_cfg(tmp_path)
     workspace.setup(cfg)
-    assert (cfg.video_dir("c") / workspace.VIDEO_NOTE).exists() and (tmp_path / "shared_labels").is_dir()
-    lines, problems = workspace.check(cfg)
-    assert problems >= 3 and any("no .mp4 files" in l for l in lines)
-    (cfg.video_dir("c") / "a.mp4").write_bytes(b"")
-    (cfg.video_dir("c") / "b.mp4").write_bytes(b"")
-    (cfg.sdsc_dir("c") / "C-Breakdown.csv").write_text("x\n")
-    (cfg.sdsc_dir("c") / "C-ToolBoundingBoxes.csv").write_text("Video File Name,Frame Number\na.mp4,1\n")
-    lines, problems = workspace.check(cfg)
-    assert any("in video/ but not named in the CSV: b.mp4" in l for l in lines)
-    (cfg.video_dir("c") / "b.mp4").unlink()
-    lines, problems = workspace.check(cfg)
-    assert any("names  OK" in l for l in lines) and not any("MISSING  no .mp4" in l for l in lines)
+    assert (cfg.videos_dir / workspace.VIDEO_NOTE).exists() and (tmp_path / "shared_labels").is_dir()
+    lines, bad = workspace.check(cfg)
+    assert bad and any("No SDSC files" in l for l in lines)
+    for i in range(1, 21):
+        _csvs(cfg.sdsc_dir, f"Cotton_project_{i:02d}", [f"v{i}.mp4"])
+        if i != 7:
+            (cfg.videos_dir / f"v{i}.mp4").write_bytes(b"")
+    (cfg.videos_dir / "extra.mp4").write_bytes(b"")
+    st = workspace.status(cfg)
+    assert len(st["cases"]) == 20 and st["ready"] == 19 and st["next"] == "extract"
+    assert st["cases"][0]["case_id"] == "cotton_project_01"
+    assert st["cases"][6]["problems"] == ["Missing video: v7.mp4"]
+    assert st["unused_videos"] == ["videos/extra.mp4"]
+    assert [c["case_id"] for c in cfg.ready_cases][-1] == "cotton_project_20"
+
+
+def test_same_video_names_in_two_surgeries_use_the_nearest_folder(tmp_path):
+    from patty import discover
+    root = tmp_path / "data"
+    for name in ("A", "B"):
+        _csvs(root / name, name, ["clip.mp4"])
+        (root / name / "clip.mp4").write_bytes(b"")
+    (root / "C").mkdir()
+    (root / "C" / "C-Surgery-ToolBoundingBoxes.csv").write_text("Video File Name\nclip.mp4\ndup.mp4\n")
+    for sub in ("one", "two"):
+        (root / "videos" / sub).mkdir(parents=True)
+        (root / "videos" / sub / "dup.mp4").write_bytes(b"")
+    found = {c["case_id"]: c for c in discover.scan(root)["cases"]}
+    assert found["a"]["videos"][0]["path"] == str(root / "A" / "clip.mp4") and not found["a"]["problems"]
+    assert found["b"]["videos"][0]["path"] == str(root / "B" / "clip.mp4")
+    # C may not take a video from another surgery's folder, and dup.mp4 cannot be told apart.
+    problems = found["c"]["problems"]
+    assert any("Breakdown" in p for p in problems) and "Missing video: clip.mp4" in problems
+    assert any(p.startswith("dup.mp4 exists in several folders") for p in problems)
 
 
 def test_import_labels_backs_up_existing_log(tmp_path):
@@ -262,7 +290,9 @@ def test_import_labels_backs_up_existing_log(tmp_path):
     assert cfg.log_path.read_bytes() == theirs.path.read_bytes()
     assert len(list(cfg.log_path.parent.glob("review_log.backup-*.jsonl"))) == 1
     assert "Nothing changed" in workspace.import_labels(cfg)
-    bad = review_log.Log(tmp_path / "other.jsonl", "x")
-    bad.apply({**SEG, "case_id": "zz"}, "complete", "N")
+    later = review_log.Log(tmp_path / "other.jsonl", "x")
+    later.apply({**SEG, "case_id": "zz"}, "complete", "N")
+    assert "Labels for zz will appear" in workspace.import_labels(cfg, later.path)
+    (tmp_path / "bad.jsonl").write_text("not json\n")
     with pytest.raises(ValueError):
-        workspace.import_labels(cfg, bad.path)
+        workspace.import_labels(cfg, tmp_path / "bad.jsonl")

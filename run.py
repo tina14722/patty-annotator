@@ -41,18 +41,17 @@ def main():
     if not Path(args.config).exists():
         if args.cmd != "setup":
             sys.exit(f"Config file not found: {args.config}\nRun `python3 run.py setup` first.")
+        Path(args.config).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(Path(__file__).parent / "config.example.json", args.config)
         print(f"Created {Path(args.config).resolve()} from config.example.json.")
     cfg = Config(args.config, args.output)
     if args.cmd == "setup":
         from patty import workspace
         made = workspace.setup(cfg)
-        print("\nThese folders are ready:")
-        for c in cfg.cases:
-            print(f"\n  {c['case_id']}")
-            print(f"    videos (.mp4)  ->  {cfg.video_dir(c['case_id'])}")
-            print(f"    SDSC CSVs      ->  {cfg.sdsc_dir(c['case_id'])}")
-        print(f"\n  Received labels (optional)  ->  {made[-1]}")
+        print("\nThese folders are ready (subfolders inside them are fine):")
+        print(f"\n  Videos (.mp4) of every surgery    ->  {made[0]}")
+        print(f"  SDSC CSVs of every surgery        ->  {made[1]}")
+        print(f"  Received labels (optional)        ->  {made[2]}")
         print(f"\nOpen {Path(args.config).resolve()} and set \"reviewer\" to your name.")
         print("Then copy the files into the folders above and run: python3 run.py check")
         return
@@ -75,13 +74,12 @@ def main():
         print(align.sheet(cfg, args.case, out, args.n), out)
     elif args.cmd == "extract":
         from patty import frames
-        for c in cfg.cases:
-            if args.case in (None, c["case_id"]):
-                print(c["case_id"], frames.extract_case(cfg, c["case_id"]), flush=True)
+        for c in (cfg.ready_cases if args.case is None else [cfg.case(args.case)]):
+            print(c["case_id"], frames.extract_case(cfg, c["case_id"]), flush=True)
     elif args.cmd == "segments":
         from patty import segments
         segs = segments.write_all(cfg)
-        for c in cfg.cases:
+        for c in cfg.ready_cases:
             for kind in ("sdsc_candidate", "random_background"):
                 mine = [x for x in segs if x["case_id"] == c["case_id"] and x["source_type"] == kind]
                 print(c["case_id"], kind, len(mine), "segments", round(sum(x["end"] - x["start"] for x in mine) / cfg.fps / 60, 1), "minutes")

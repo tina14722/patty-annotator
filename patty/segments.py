@@ -82,8 +82,8 @@ def phase_at(phases, frame):
 def build_case(cfg, case_id):
     timeline = sdsc.build_timeline(cfg, case_id)
     total = sdsc.total_frames(timeline)
-    phases = sdsc.read_phases(cfg.sdsc_dir(case_id))
-    hits = [b["frame"] for b in sdsc.read_boxes(cfg.sdsc_dir(case_id)) if b["label"] == cfg.label]
+    phases = sdsc.read_phases(cfg.breakdown_csv(case_id))
+    hits = [b["frame"] for b in sdsc.read_boxes(cfg.boxes_csv(case_id)) if b["label"] == cfg.label]
     pad = int(cfg.pad_seconds * cfg.fps)
     windows = merge_detections(hits, pad, total)
     out = [make_segment(case_id, a, b, "sdsc_candidate", phase_at(phases, a)) for a, b in windows]
@@ -96,8 +96,9 @@ def build_case(cfg, case_id):
 
 
 def write_all(cfg):
+    """Builds the review queue from every case whose files are complete."""
     segments = []
-    for c in cfg.cases:
+    for c in cfg.ready_cases:
         segments.extend(build_case(cfg, c["case_id"]))
     save(cfg, segments)
     return segments

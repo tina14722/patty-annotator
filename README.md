@@ -51,7 +51,9 @@ The app opens a page in your web browser. That page is the app. There is no sepa
 The home page shows five numbered steps. Each turns green when it is done.
 
 1. **Your name.** Type your name and click **Save**. It is stored with every label you make.
-2. **Videos and SDSC files.** For each case, click **Open video folder** and drag that case's `.mp4` files into the window that opens. Then click **Open SDSC folder** and drag in the two SDSC files (one ending in `ToolBoundingBoxes.csv`, one ending in `Breakdown.csv`). Keep the original file names. Click **Check again**. Every line should get a green check mark. A red line tells you exactly what is missing or misnamed.
+2. **Videos and SDSC files.** Click **Open videos folder** and drag in the `.mp4` files of all your surgeries. Click **Open SDSC folder** and drag in their SDSC files (each surgery has one file ending in `ToolBoundingBoxes.csv` and one ending in `Breakdown.csv`). Keep the original file names. There can be any number of surgeries. Click **Check again**. The page lists every surgery it found. A green check mark means it is complete. A red line tells you exactly what is missing.
+
+   To add more surgeries later, drag in their files and click **Prepare videos** again. Only the new ones are prepared.
 3. **Labels from a colleague** (optional). If someone emailed you their `review_log.jsonl`, click **Open shared labels folder**, drag the file in, and click **Import**.
 4. **Prepare the videos.** Click **Prepare videos**. This turns the videos into images and can take a long time for full surgeries. A progress bar shows how far it is. Keep the app open until it says **Ready**.
 5. **Label.** Click **Start labeling**.
