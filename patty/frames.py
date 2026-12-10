@@ -114,14 +114,20 @@ def _extract_file(cfg, entry, local, dirs, progress):
     _run_with_progress(args, entry, progress)
     wanted = [entry["offset"] + n for a, b in local for n in range(a, b)]
     count = 0
-    for kind, d in outs.items():
+    # Moving tens of thousands of images takes a while; report it so the page does not look stuck at 100%.
+    label = f"{entry['file']} · saving images"
+    for k, (kind, d) in enumerate(outs.items()):
         made = sorted(d.glob("*.jpg"))
         # Only the tail can come up short, when the video has fewer frames than its duration suggests.
         if len(made) > len(wanted):
             raise RuntimeError(f"{entry['file']}: ffmpeg wrote {len(made)} frames, expected at most {len(wanted)}")
-        for src, frame in zip(made, wanted):
+        for i, (src, frame) in enumerate(zip(made, wanted)):
             src.replace(dirs[kind] / f"{frame:06d}.jpg")
+            if progress and i % 500 == 0:
+                progress(label, (k + i / len(made)) / len(outs))
         count = len(made)
+    if progress:
+        progress(label, 1.0)
     shutil.rmtree(tmp, ignore_errors=True)
     return count
 
@@ -132,12 +138,10 @@ def _run_with_progress(args, entry, progress):
                             text=True, creationflags=flags)
     for line in proc.stdout:
         if progress and line.startswith("out_time_us=") and line.strip()[12:].isdigit():
-            progress(entry["file"], min(1.0, int(line.strip()[12:]) / 1e6 / entry["duration"]))
+            progress(f"{entry['file']} · reading video", min(1.0, int(line.strip()[12:]) / 1e6 / entry["duration"]))
     err = proc.stderr.read()
     if proc.wait() != 0:
         raise RuntimeError(f"ffmpeg failed on {entry['file']}: {err.strip()[-500:]}")
-    if progress:
-        progress(entry["file"], 1.0)
 
 
 def write_info(cfg, case_id, timeline, ranges, written=0):
