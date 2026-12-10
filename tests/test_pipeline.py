@@ -9,39 +9,47 @@ HEADER = ["Clip Id", "Video File Name", "Frame Number", "Procedure Level Time", 
           "Tool Id", "Tool Label", "X-center", "Y-center", "Width", "Height", "Confidence"]
 
 
-def make_case(cfg):
-    case = cfg.cases[0]["case_id"]
+def make_case(folder, prefix, video):
+    folder.mkdir(parents=True, exist_ok=True)
     media.run(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=15", "-t", "20",
-               "-pix_fmt", "yuv420p", str(cfg.video_dir(case) / "clip.mp4")], check=True)
-    with open(cfg.sdsc_dir(case) / "Demo-ToolBoundingBoxes.csv", "w", newline="") as f:
+               "-pix_fmt", "yuv420p", str(folder / video)], check=True)
+    with open(folder / f"{prefix}-Demo-ToolBoundingBoxes.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(HEADER)
-        w.writerow(["x", "clip.mp4", 150, "", 150, 5, "Cotton Patty", 0.5, 0.5, 0.2, 0.2, 0.9])
-    with open(cfg.sdsc_dir(case) / "Demo-Breakdown.csv", "w", newline="") as f:
+        w.writerow(["x", video, 150, "", 150, 5, "Cotton Patty", 0.5, 0.5, 0.2, 0.2, 0.9])
+    with open(folder / f"{prefix}-Demo-Breakdown.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["Clip Id", "Video File Name", "Segment Type", "Name", "Starting On", "Ending At",
                     "Procedure Level Time Range", "Procedure Level Frame Range"])
-        w.writerow(["x", "clip.mp4", "Phase", "only", "", "", "", "0 - 299"])
-    return case
+        w.writerow(["x", video, "Phase", "only", "", "", "", "0 - 299"])
 
 
 def test_full_workflow(tmp_path):
     cfg = desktop.prepare_workspace(tmp_path)
-    raw = json.loads(cfg.path.read_text())
-    raw["cases"] = [{"case_id": "demo", "dir": "Demo"}]
-    cfg.path.write_text(json.dumps(raw))
-    cfg = desktop.prepare_workspace(tmp_path)
     app = App(cfg)
-    assert app.home()["problems"] == 3 and app.home()["next"] is None
-    case = make_case(cfg)
-    assert app.home()["problems"] == 0 and app.home()["next"] == "extract"
+    assert app.home()["cases"] == [] and app.home()["next"] is None
+    # One surgery with its videos and CSVs in the two shared folders, one in a subfolder of its own.
+    make_case(cfg.videos_dir, "Demo_01", "clip.mp4")
+    for p in cfg.videos_dir.glob("*.csv"):
+        p.replace(cfg.sdsc_dir / p.name)
+    make_case(cfg.data_root / "second surgery", "Demo_02", "clip.mp4")
+    home = app.home()
+    assert [c["case_id"] for c in home["cases"]] == ["demo_01", "demo_02"]
+    assert home["ready"] == 2 and home["next"] == "extract"
 
     app.set_reviewer("Test Person")
     assert json.loads(cfg.path.read_text())["reviewer"] == "Test Person"
     app.start_prepare()
     app_thread_wait(app)
     home = app.home()
-    assert home["prepare"]["error"] is None and home["next"] == "review" and home["queued_segments"] == 1
+    assert home["prepare"]["error"] is None and home["next"] == "review" and home["queued_segments"] == 2
+
+    # A third surgery added later is prepared on its own; the queue keeps the first two.
+    make_case(cfg.data_root / "third", "Demo_03", "other.mp4")
+    assert app.home()["next"] == "extract"
+    app.start_prepare()
+    app_thread_wait(app)
+    assert app.home()["next"] == "review" and app.home()["queued_segments"] == 3
 
     seg = app.queue[0]
     assert (seg["start"], seg["end"]) == (75, 226)

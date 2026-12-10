@@ -28,13 +28,13 @@ Segments come from SDSC tool detections. Every frame where SDSC detected the too
 
 ## 3. Key concepts
 
-- **Case**: one surgery. It is identified by a `case_id` (for example `cotton_project_01`) and stored in a folder `data/<dir>/`. Both names are set in `config.json`.
+- **Case**: one surgery. Cases are not configured: every SDSC export found under the data folder is one case (section 7). The `case_id` is the start of the SDSC file name, before the first `-`, in lower case: `Cotton_project_01-Procedure-ToolBoundingBoxes.csv` gives `cotton_project_01`. There can be any number of cases.
 - **Case frame**: a frame number for the whole surgery. It equals the SDSC column `Procedure Level Frame Number`. The default rate is 15 fps, so case frame `n` is at `n / 15` seconds into the surgery. A case can have several video files. The program places each file on the case timeline using the SDSC offsets (`Procedure Level Frame Number - Frame Number`).
 - **Segment**: a range of case frames, named `<case_id>_<start>_<end>`, with six-digit zero-padded numbers. `end` is exclusive. Example: `cotton_project_01_001240_001423`. The pages show both the case frame and the **segment frame** (case frame minus segment start).
 - **Segment status**: `pending` (To do), `in_progress`, or `complete` (Finished). Only `complete` segments are exported.
 - **Source types**: `sdsc_candidate` (from detections), `random_background` (random detection-free windows; off by default because `background_ratio` is 0), and `whole_case` (one segment covering the entire surgery).
 
-Because segment names and labels use only `case_id` and case frames, labels made on one computer line up with the same videos on another computer. This requires the same `case_id`s, the same video files, and the same SDSC CSVs.
+Because segment names and labels use only `case_id` and case frames, labels made on one computer line up with the same videos on another computer. This requires the same video files and the same SDSC CSVs (which give the same `case_id`s).
 
 ## 4. The desktop app (recommended for users)
 
@@ -53,7 +53,7 @@ Each build contains Python, all packages, and ffmpeg. The apps are not signed:
 
 What the app does when launched:
 
-1. It uses the work folder `~/Patty Annotator` (macOS: `/Users/<name>/Patty Annotator`; Windows: `C:\Users\<name>\Patty Annotator`). This location is outside synced Documents folders on purpose. It creates `config.json` from `config.example.json` if missing, and creates `data/<dir>/video/`, `data/<dir>/sdsc/`, and `shared_labels/`, each with a `PUT_..._HERE.txt` note.
+1. It uses the work folder `~/Patty Annotator` (macOS: `/Users/<name>/Patty Annotator`; Windows: `C:\Users\<name>\Patty Annotator`). This location is outside synced Documents folders on purpose. It creates `config.json` from `config.example.json` if missing, and creates `data/videos/`, `data/sdsc/`, and `shared_labels/`, each with a `PUT_..._HERE.txt` note.
 2. It starts the server on the first free port from 8765 to 8785 and opens `http://127.0.0.1:<port>/` in the default browser. If the app is already running for the same work folder, it only opens the browser again.
 3. It has no window. The browser page is the interface. **Quit Patty Annotator** at the bottom of the home page stops it. In a packaged build, output goes to `app.log` in the work folder.
 4. On macOS the packaged app runs a Cocoa event loop (`patty/macapp.py`, PyObjC). It has a Dock icon and an app menu. macOS does not start a second copy of a running app; it sends a reopen event instead, so opening the app again or clicking the Dock icon opens the page again. Dock → Quit, `⌘Q`, and the page's Quit button all stop the server and exit. Running from source (`app_main.py`) does not use this loop.
@@ -61,14 +61,14 @@ What the app does when launched:
 The home page (`/`) has these steps. Each step's border turns green when it is done:
 
 1. **Your name**: saved to `reviewer` in `config.json` (`POST /api/reviewer`). Labeling is disabled until it is set to something other than `your-name`.
-2. **Videos and SDSC files**: for each case, it shows whether the videos, both SDSC CSVs, and the video-name match are OK. **Open video folder** / **Open SDSC folder** open the folder in Finder / Explorer. **Check again** re-checks. The page also re-checks when the browser window regains focus.
+2. **Videos and SDSC files**: **Open videos folder** / **Open SDSC folder** open `data/videos/` and `data/sdsc/` in Finder / Explorer. The page lists every case found, how many of its videos were found, and what is missing. **Show** reveals a case's SDSC folder. Videos that no SDSC file names are listed as not used. **Check again** rescans. The page also rescans when the browser window regains focus. Incomplete cases do not block the others.
 3. **Labels from a colleague**: **Open shared labels folder** and **Import** (enabled when `shared_labels/` holds a `.jsonl` file that differs from the current log). It does the same as `run.py import-labels` (section 11).
 4. **Prepare the videos**: runs `extract` for every case and then `segments`, in the background, with a progress bar (case, file, percent). It is disabled while step 2 has problems. Running it again skips files that are already extracted.
 5. **Label**: **Start labeling →** (`/label`) and **Review events** (`/refine`). Both are enabled once the videos are prepared and the name is set. It shows how many segments are finished.
 
 The home page also has **Show my label file**, which reveals `output/metadata/review_log.jsonl` in Finder / Explorer for emailing. **Open** next to the work folder path opens the work folder.
 
-To add or rename cases, edit `config.json` in the work folder (section 6) and restart the app.
+To add cases, put their videos and SDSC files in the folders and click **Prepare videos** again. Only new cases are prepared.
 
 ## 5. Running from source
 
@@ -103,11 +103,11 @@ Disk space: frames are extracted at two sizes. For two cases of about 2.5 to 3 h
 
 ## 6. Configure
 
-`config.json` lives in the work folder (app) or the repository folder (CLI). The app and `python3 run.py setup` create it from `config.example.json` if it does not exist. Rerun `setup` (or restart the app) after changing `cases`, so that the new folders are created. Existing files are never overwritten.
+`config.json` lives in the work folder (app) or the repository folder (CLI). The app and `python3 run.py setup` create it from `config.example.json` if it does not exist. Existing files are never overwritten. Cases are not listed here (a `cases` key from older versions is ignored).
 
 | Key | Meaning |
 |---|---|
-| `data_root` | Folder that holds one subfolder per case. Relative paths are resolved from the folder of `config.json`. Default `data`. |
+| `data_root` | Folder that is searched for videos and SDSC files, including all subfolders. Relative paths are resolved from the folder of `config.json`. Default `data`. |
 | `work_dir` | Extracted frames and the review queue. Default `work`. |
 | `output_dir` | Label log, progress, and the built dataset. Default `output`. |
 | `reviewer` | The annotator's name. It is stored in every label record. **Each person sets their own.** |
@@ -118,26 +118,31 @@ Disk space: frames are extracted at two sizes. For two cases of about 2.5 to 3 h
 | `pad_seconds` | Padding around each detection. Default 5. |
 | `background_ratio`, `background_segment_seconds`, `seed` | Random background segments. Ratio 0 disables them. |
 | `link_frames` | `hardlink` (dataset frames are hard links to `work/frames_train`, which needs the same disk) or any other value to copy them. |
-| `cases` | List of `{"case_id": ..., "dir": ...}`. `dir` is the folder name under `data_root`. |
 
-To reproduce the same segments as another annotator, keep `fps`, `label`, `pad_seconds`, `background_ratio`, `background_segment_seconds`, `seed`, and the `cases` list identical to theirs. Only `reviewer` and the folder paths should differ. The defaults in `config.example.json` are the settings the shared labels were made with.
+To reproduce the same segments as another annotator, keep `fps`, `label`, `pad_seconds`, `background_ratio`, `background_segment_seconds`, and `seed` identical to theirs, and use the same SDSC files. Only `reviewer` and the folder paths should differ. The defaults in `config.example.json` are the settings the shared labels were made with.
 
 ## 7. Put the data in place
 
-For every case in `cases`:
+Put the files anywhere under `data_root`. Subfolders are fine. The simplest layout, created by `setup` and the app:
 
 ```
 data/
-  <dir>/
-    video/   all .mp4 files of the case (extension .mp4 or .MP4)
-    sdsc/    exactly one *ToolBoundingBoxes.csv and one *Breakdown.csv
+  videos/   the .mp4 files of every surgery (extension .mp4 or .MP4)
+  sdsc/     two CSVs per surgery: <name>-...-ToolBoundingBoxes.csv and <name>-...-Breakdown.csv
 ```
 
-The home page (step 2) and `python3 run.py check` report, for each case, whether the videos are present, whether both SDSC CSVs are present, and whether the video file names match the CSV. They also report whether ffmpeg is available. `check` prints `OK`, `MISSING`, or `PROBLEM`, exits with code 1 if there is a problem, and otherwise prints the next command (`extract`, `segments`, or `review`).
+How cases are found (`patty/discover.py`), on every check:
+
+- Every file ending in `ToolBoundingBoxes.csv` is one case. Its `Breakdown.csv` must be in the same folder with the same beginning (the name with `ToolBoundingBoxes.csv` replaced by `Breakdown.csv`).
+- The case's videos are the files named in the CSV's `Video File Name` column, looked up by exact file name anywhere under `data_root`. Files and folders starting with `.` are ignored.
+- If two surgeries have videos with the same file name, put each surgery's videos and SDSC files together in a folder of its own (for example the older layout `data/<surgery>/video/` + `data/<surgery>/sdsc/`, which still works). A video belongs to the SDSC file whose folder it shares the deepest folder with. Videos in `data/videos/` are shared and can be used by any case that names them. If a name still matches several equally close files, the case reports it.
+- A case with a missing video, a missing `Breakdown.csv`, or the same `case_id` as another case is incomplete. It is skipped when preparing; the other cases are prepared.
+- `.mp4` files not named by any CSV are listed as not used.
+
+The home page (step 2) and `python3 run.py check` show each case found, how many of its videos were found, and the problems. `check` also prints where the folders are, exits with code 1 if no case is ready or any case is incomplete, and otherwise prints the next command (`extract`, `segments`, or `review`).
 
 Requirements checked by the program:
 
-- Every `.mp4` in `video/` must appear in the `Video File Name` column of the bounding-box CSV, and every file named there must exist in `video/`. The file names must match exactly.
 - Columns that are used. Bounding boxes: `Video File Name`, `Frame Number`, `Procedure Level Frame Number`, `Tool Label`, `X-center`, `Y-center`, `Width`, `Height`, `Confidence`. Breakdown: `Segment Type`, `Name`, `Procedure Level Frame Range`. Other columns and other CSV files (such as `*ToolDetection.csv`) are ignored.
 
 ## 8. Preparing the videos
@@ -214,14 +219,14 @@ The labels are a single file: `<output_dir>/metadata/review_log.jsonl` (by defau
 **To send labels** (the home page's **Show my label file** reveals the file), send these through a private channel (for example email within the team), not through GitHub:
 
 1. `output/metadata/review_log.jsonl`
-2. The `sdsc/` CSVs of each case, if the receiver does not already have them
-3. `config.json`, or at least its `cases` list and the settings listed at the end of section 6
+2. The SDSC CSVs of each case, if the receiver does not already have them
+3. `config.json`, only if you changed the settings listed at the end of section 6
 
 **To load received labels:**
 
-1. Install the app (or set up from source), using the sender's `cases` and settings. The defaults already match. Set your own name.
-2. Put your own copy of the videos in `data/<dir>/video/` and the received CSVs in `data/<dir>/sdsc/`.
-3. Put the received `review_log.jsonl` in `shared_labels/` and click **Import** on the home page, or run `python3 run.py import-labels`. Alternatively, use `--file <path>` to import a file from somewhere else. The command checks that the file is a valid log whose cases are all in `config.json`. Then it copies the file to `output/metadata/review_log.jsonl`. An existing, different log is first moved to `output/metadata/review_log.backup-<date>-<time>.jsonl`. Importing the same file twice changes nothing.
+1. Install the app (or set up from source). The default settings already match. Set your own name.
+2. Put your own copy of the videos in `data/videos/` and the received CSVs in `data/sdsc/`.
+3. Put the received `review_log.jsonl` in `shared_labels/` and click **Import** on the home page, or run `python3 run.py import-labels`. Alternatively, use `--file <path>` to import a file from somewhere else. The command checks that the file is a valid log. Labels for cases whose files are not here yet are kept and appear once those files are added; the message names them. Then it copies the file to `output/metadata/review_log.jsonl`. An existing, different log is first moved to `output/metadata/review_log.backup-<date>-<time>.jsonl`. Importing the same file twice changes nothing.
 4. Click **Prepare videos**, or run `python3 run.py check`, then `extract`, `segments`, and `review` as it suggests.
 
 The server merges the log into the queue. Segments that exist in the log (including ones the sender extended) are shown with their labels. Unlabelled queue segments that overlap them are hidden, so the receiver sees the same segment list as the sender.
@@ -300,8 +305,9 @@ One JSON object per line. Common fields: `id` (increasing), `ts`, `reviewer`, `v
 | `Config file not found` (CLI) | Run `python3 run.py setup` |
 | `check` shows `MISSING` or `PROBLEM` | Follow the message: it names the folder or file to fix |
 | Labeling page says "No segments yet" | Prepare the videos on the home page, or run `extract`, then `segments` |
-| `expected one *ToolBoundingBoxes.csv ...` | The case's `sdsc/` folder is missing a CSV or has more than one |
-| `SDSC names files not on disk` / `no SDSC boxes for ...` | The video file names in `video/` differ from the CSV's `Video File Name` |
+| `Missing video: ...` | No file with that exact name under `data/`. Copy it in, or fix the file name to match the CSV's `Video File Name` |
+| `... exists in several folders` | Two surgeries use the same video file name. Put each surgery's videos and SDSC files in a folder of its own |
+| `... give the same case name` | Two SDSC exports start with the same name before the first `-`. Keep one |
 | `ffmpeg not found` (from source) | Run `pip install -r requirements.txt` (installs `imageio-ffmpeg`) |
 | Black or frozen video | Frames are still loading, or `work/frames_review/<case_id>/` is incomplete. Rerun `extract`. |
 | 403 `Local access only` | Open `http://127.0.0.1:<port>` or `http://localhost:<port>`, not another host name |

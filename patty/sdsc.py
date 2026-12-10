@@ -2,21 +2,13 @@
 import csv
 import re
 from collections import defaultdict
-from pathlib import Path
 
 from . import media
 
 
-def _one(directory, suffix):
-    found = sorted(Path(directory).glob(f"*{suffix}"))
-    if len(found) != 1:
-        raise FileNotFoundError(f"expected one *{suffix} in {directory}, found {len(found)}")
-    return found[0]
-
-
-def read_boxes(sdsc_dir):
-    """Yields every box row using Procedure Level Frame Number as the frame."""
-    with open(_one(sdsc_dir, "ToolBoundingBoxes.csv"), encoding="utf-8-sig", newline="") as f:
+def read_boxes(csv_path):
+    """Yields every box row of a ToolBoundingBoxes.csv, using Procedure Level Frame Number as the frame."""
+    with open(csv_path, encoding="utf-8-sig", newline="") as f:
         for r in csv.DictReader(f):
             yield {
                 "file": r["Video File Name"],
@@ -29,10 +21,10 @@ def read_boxes(sdsc_dir):
             }
 
 
-def read_phases(sdsc_dir):
-    """Returns merged [(name, start, end)] in procedure frames, end exclusive."""
+def read_phases(csv_path):
+    """Returns merged [(name, start, end)] from a Breakdown.csv, in procedure frames, end exclusive."""
     rows = []
-    with open(_one(sdsc_dir, "Breakdown.csv"), encoding="utf-8-sig", newline="") as f:
+    with open(csv_path, encoding="utf-8-sig", newline="") as f:
         for r in csv.DictReader(f):
             if r["Segment Type"] != "Phase":
                 continue
@@ -52,22 +44,19 @@ def build_timeline(cfg, case_id):
     """Orders the case's video files and maps each to its procedure-frame offset.
 
     Offsets come from SDSC (Procedure Level Frame Number minus Frame Number).
-    Every .mp4 in the case's video folder must appear in the SDSC box export.
+    Every video named in the SDSC box export must be on disk.
     """
     offsets = defaultdict(set)
-    for b in read_boxes(cfg.sdsc_dir(case_id)):
+    for b in read_boxes(cfg.boxes_csv(case_id)):
         offsets[b["file"]].add(b["frame"] - b["local"])
     for name, vals in offsets.items():
         if len(vals) != 1:
             raise ValueError(f"{name}: inconsistent SDSC offsets {sorted(vals)}")
-    files = sorted(p for p in cfg.video_dir(case_id).iterdir() if p.suffix.lower() == ".mp4")
+    files = cfg.video_files(case_id)
     missing = set(offsets) - {p.name for p in files}
     if missing:
         raise ValueError(f"{case_id}: SDSC names files not on disk: {sorted(missing)}")
     known = sorted((next(iter(offsets[p.name])), p) for p in files if p.name in offsets)
-    unknown = [p for p in files if p.name not in offsets]
-    if unknown:
-        raise ValueError(f"{case_id}: no SDSC boxes for {[p.name for p in unknown]}; set offsets by hand")
     timeline = []
     for off, p in known:
         info = media.probe(p)

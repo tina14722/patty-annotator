@@ -46,13 +46,16 @@ class App:
         """Rereads the label log and the review queue, e.g. after labels were imported or segments rebuilt."""
         self.log = review_log.Log(self.cfg.log_path, self.cfg.reviewer)
         queue = seglib.load(self.cfg) if self.cfg.segments_path.exists() else []
-        self.queue = seglib.with_log(queue, self.log.state())
+        # Labels can name cases whose files are not here (yet); those cannot be shown.
+        here = {c["case_id"] for c in self.cfg.refresh()["cases"]
+                if (self.cfg.work_dir / "cases" / f"{c['case_id']}.json").exists()}
+        self.queue = [s for s in seglib.with_log(queue, self.log.state()) if s["case_id"] in here]
         self.by_id = {s["video"]: s for s in self.queue}
 
     def case_boxes(self, case_id):
         if case_id not in self.boxes:
             table = {}
-            for b in sdsc.read_boxes(self.cfg.sdsc_dir(case_id)):
+            for b in sdsc.read_boxes(self.cfg.boxes_csv(case_id)):
                 if b["label"] == self.cfg.label:
                     table.setdefault(b["frame"], []).append([b["x"], b["y"], b["w"], b["h"], round(b["conf"], 2)])
             self.boxes[case_id] = table
@@ -82,6 +85,8 @@ class App:
         """Every saved event of every segment, in case order, for the refine page."""
         rows = []
         for s in self.log.state().values():
+            if s["video"] not in self.by_id:
+                continue
             for e in s["events"] + s["dropped"]:
                 rows.append({**e, "video": s["video"], "case_id": s["case_id"], "seg_start": s["start"],
                              "seg_end": s["end"], "dropped": e in s["dropped"]})
@@ -109,9 +114,12 @@ class App:
         self.cfg.reviewer = self.log.reviewer = name
 
     def folder(self, kind, case_id=None):
-        if kind in ("video", "sdsc"):
-            self.cfg.case(case_id)
-            path = self.cfg.video_dir(case_id) if kind == "video" else self.cfg.sdsc_dir(case_id)
+        if kind == "videos":
+            path = self.cfg.videos_dir
+        elif kind == "sdsc":
+            path = self.cfg.sdsc_dir
+        elif kind == "case":
+            path = Path(self.cfg.case(case_id)["folder"])
         elif kind == "shared":
             path = workspace.shared_dir(self.cfg)
         elif kind == "labels":
@@ -127,15 +135,18 @@ class App:
     def start_prepare(self):
         if self.prepare_state["running"]:
             return
-        if workspace.status(self.cfg)["problems"]:
-            raise ValueError("Some files are missing. Fix the items marked in red first.")
+        st = workspace.status(self.cfg)
+        if not st["ffmpeg"]:
+            raise ValueError("The video tool (ffmpeg) is missing. Please reinstall the app.")
+        if not st["ready"]:
+            raise ValueError("No case has all its files yet. Add the videos and SDSC files first.")
         self.prepare_state.update(running=True, done=False, error=None, case=None, file=None, fraction=0.0)
         threading.Thread(target=self._prepare, daemon=True).start()
 
     def _prepare(self):
         st = self.prepare_state
         try:
-            for c in self.cfg.cases:
+            for c in self.cfg.ready_cases:
                 st.update(case=c["case_id"], file=None, fraction=0.0)
                 frames.extract_case(self.cfg, c["case_id"], lambda f, x: st.update(file=f, fraction=x))
             st.update(case=None, file="Finding segments", fraction=1.0)

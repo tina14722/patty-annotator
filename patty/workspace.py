@@ -1,5 +1,4 @@
 """Creates the data folders, checks what has been put in them, and imports shared label files."""
-import csv
 import json
 import shutil
 from datetime import datetime
@@ -10,7 +9,6 @@ from . import media, review_log
 VIDEO_NOTE = "PUT_VIDEOS_HERE.txt"
 SDSC_NOTE = "PUT_SDSC_CSV_HERE.txt"
 LABELS_NOTE = "PUT_RECEIVED_LABELS_HERE.txt"
-SDSC_FILES = ("ToolBoundingBoxes.csv", "Breakdown.csv")
 
 
 def shared_dir(cfg):
@@ -18,24 +16,23 @@ def shared_dir(cfg):
 
 
 def setup(cfg):
-    """Creates every case's video and sdsc folder and the shared_labels folder. Returns the created paths."""
-    made = []
-    for c in cfg.cases:
-        video, sdsc = cfg.video_dir(c["case_id"]), cfg.sdsc_dir(c["case_id"])
-        _folder(video, VIDEO_NOTE,
-                f"Put every video file (.mp4) of case {c['case_id']} in this folder.\n"
-                "Use the original file names. They must match the 'Video File Name' column of the SDSC CSV.\n")
-        _folder(sdsc, SDSC_NOTE,
-                f"Put the SDSC export of case {c['case_id']} in this folder:\n"
-                "  one file ending in ToolBoundingBoxes.csv\n"
-                "  one file ending in Breakdown.csv\n")
-        made += [video, sdsc]
+    """Creates the videos, sdsc and shared_labels folders. Returns the created paths."""
+    _folder(cfg.videos_dir, VIDEO_NOTE,
+            "Put the video files (.mp4) of every surgery in this folder. Subfolders are fine.\n"
+            "Keep the original file names. They must match the 'Video File Name' column of the SDSC CSV.\n"
+            "If two surgeries have videos with the same file name, give each surgery its own subfolder\n"
+            "and put that surgery's SDSC files in the same subfolder.\n")
+    _folder(cfg.sdsc_dir, SDSC_NOTE,
+            "Put the SDSC files of every surgery in this folder. Subfolders are fine.\n"
+            "Each surgery needs two files with the same beginning, for example:\n"
+            "  Cotton_project_01-Procedure-ToolBoundingBoxes.csv\n"
+            "  Cotton_project_01-Procedure-Breakdown.csv\n"
+            "The text before the first '-' is the case name. Keep the original file names.\n")
     shared = shared_dir(cfg)
     _folder(shared, LABELS_NOTE,
             "If someone sent you their labels (review_log.jsonl), put that file in this folder,\n"
-            "then run: python3 run.py import-labels\n")
-    made.append(shared)
-    return made
+            "then click Import on the home page (or run: python3 run.py import-labels).\n")
+    return [cfg.videos_dir, cfg.sdsc_dir, shared]
 
 
 def _folder(path, note, text):
@@ -45,73 +42,69 @@ def _folder(path, note, text):
 
 
 def status(cfg):
-    """What is in place for every case, what is missing, and the next step."""
-    out = {"ffmpeg": media.available(), "cases": [], "problems": 0}
-    if not out["ffmpeg"]:
-        out["problems"] += 1
-    for c in cfg.cases:
-        video, sdsc = cfg.video_dir(c["case_id"]), cfg.sdsc_dir(c["case_id"])
-        videos = sorted(p.name for p in video.iterdir() if p.suffix.lower() == ".mp4") if video.is_dir() else []
-        csvs = {}
-        for suffix in SDSC_FILES:
-            hits = sorted(sdsc.glob(f"*{suffix}")) if sdsc.is_dir() else []
-            csvs[suffix] = {"found": [h.name for h in hits], "ok": len(hits) == 1}
-        not_on_disk = not_in_csv = []
-        if videos and csvs["ToolBoundingBoxes.csv"]["ok"]:
-            with open(sdsc / csvs["ToolBoundingBoxes.csv"]["found"][0], encoding="utf-8-sig", newline="") as f:
-                named = {r["Video File Name"] for r in csv.DictReader(f)}
-            not_on_disk, not_in_csv = sorted(named - set(videos)), sorted(set(videos) - named)
-        case = {"case_id": c["case_id"], "folder": str(cfg.data_root / c["dir"]), "video_dir": str(video),
-                "sdsc_dir": str(sdsc), "videos": videos, "csvs": csvs,
-                "not_on_disk": not_on_disk, "not_in_csv": not_in_csv,
-                "extracted": (cfg.work_dir / "cases" / f"{c['case_id']}.json").exists()}
-        case["problems"] = (not videos) + sum(not v["ok"] for v in csvs.values()) + bool(not_on_disk or not_in_csv)
-        out["problems"] += case["problems"]
-        out["cases"].append(case)
+    """Rescans the data folder. Returns every case found, what is missing, and the next step.
+
+    Incomplete cases do not block the others: they are skipped when preparing.
+    """
+    found = cfg.refresh()
+    out = {"ffmpeg": media.available(), "cases": [], "unused_videos": found["unused_videos"],
+           "videos_dir": str(cfg.videos_dir), "sdsc_dir": str(cfg.sdsc_dir)}
+    for c in found["cases"]:
+        out["cases"].append({
+            "case_id": c["case_id"], "folder": c["folder"], "sdsc_file": Path(c["boxes_csv"]).name,
+            "videos": [v["name"] for v in c["videos"]], "videos_found": sum(v["found"] for v in c["videos"]),
+            "problems": c["problems"],
+            "extracted": (cfg.work_dir / "cases" / f"{c['case_id']}.json").exists()})
+    ready = [c for c in out["cases"] if not c["problems"]]
+    out["ready"] = len(ready)
     current = cfg.log_path.read_bytes() if cfg.log_path.exists() else None
     out["received"] = [p.name for p in sorted(shared_dir(cfg).glob("*.jsonl")) if p.read_bytes() != current]
     out["segments"] = cfg.segments_path.exists()
-    if out["problems"]:
+    queued = {s["case_id"] for s in json.loads(cfg.segments_path.read_text(encoding="utf-8"))} if out["segments"] else set()
+    for c in out["cases"]:
+        c["prepared"] = c["extracted"] and c["case_id"] in queued
+    if not out["ffmpeg"] or not ready:
         out["next"] = None
-    elif not all(c["extracted"] for c in out["cases"]):
+    elif not all(c["extracted"] for c in ready):
         out["next"] = "extract"
-    elif not out["segments"]:
+    elif not out["segments"] or segments_stale(cfg, ready):
         out["next"] = "segments"
     else:
         out["next"] = "review"
     return out
 
 
+def segments_stale(cfg, ready):
+    """True when a ready case was prepared after the review queue was last built."""
+    built = cfg.segments_path.stat().st_mtime
+    return any((cfg.work_dir / "cases" / f"{c['case_id']}.json").stat().st_mtime > built for c in ready)
+
+
 def check(cfg):
-    """Returns (lines to print, number of problems)."""
+    """Returns (lines to print, number of incomplete cases)."""
     st = status(cfg)
     lines = [] if st["ffmpeg"] else ["MISSING  ffmpeg was not found"]
+    lines += [f"Videos go in:     {st['videos_dir']}", f"SDSC files go in: {st['sdsc_dir']}", "(subfolders are fine)"]
+    if not st["cases"]:
+        lines += ["", "No SDSC files (*ToolBoundingBoxes.csv) found yet."]
     for c in st["cases"]:
-        lines += ["", f"{c['case_id']}  ({c['folder']})"]
-        if c["videos"]:
-            lines.append(f"  video  OK       {len(c['videos'])} file(s): {', '.join(c['videos'])}")
-        else:
-            lines.append(f"  video  MISSING  no .mp4 files in {c['video_dir']}")
-        for suffix, v in c["csvs"].items():
-            if v["ok"]:
-                lines.append(f"  sdsc   OK       {v['found'][0]}")
-            else:
-                lines.append(f"  sdsc   MISSING  need exactly one *{suffix} in {c['sdsc_dir']}, found {len(v['found'])}")
-        if c["not_on_disk"]:
-            lines.append(f"  names  PROBLEM  named in the CSV but not in video/: {', '.join(c['not_on_disk'])}")
-        if c["not_in_csv"]:
-            lines.append(f"  names  PROBLEM  in video/ but not named in the CSV: {', '.join(c['not_in_csv'])}")
-        if c["videos"] and c["csvs"]["ToolBoundingBoxes.csv"]["ok"] and not (c["not_on_disk"] or c["not_in_csv"]):
-            lines.append("  names  OK       video file names match the SDSC CSV")
+        state = "OK     " if not c["problems"] else "MISSING"
+        lines += ["", f"{state}  {c['case_id']}  ({c['sdsc_file']}, {c['videos_found']} of {len(c['videos'])} videos)"]
+        lines += [f"         {p}" for p in c["problems"]]
+    if st["unused_videos"]:
+        lines += ["", "Videos not named in any SDSC file (ignored): " + ", ".join(st["unused_videos"])]
     lines.append("")
     if st["received"]:
         lines.append(f"Received labels found: {', '.join(st['received'])}. "
                      "Run `python3 run.py import-labels` to use them.")
-    if st["problems"]:
-        lines.append(f"{st['problems']} problem(s). Fix them and run `python3 run.py check` again.")
+    bad = len(st["cases"]) - st["ready"]
+    if st["ready"]:
+        lines.append(f"{st['ready']} of {len(st['cases'])} case(s) ready." + (" Incomplete cases are skipped." if bad else ""))
+        if st["next"]:
+            lines.append(f"Next: python3 run.py {st['next']}")
     else:
-        lines.append(f"All files are in place. Next: python3 run.py {st['next']}")
-    return lines, st["problems"]
+        lines.append("No case is ready yet. Add the files and run `python3 run.py check` again.")
+    return lines, bad if st["cases"] else 1
 
 
 def import_labels(cfg, source=None):
@@ -127,10 +120,10 @@ def import_labels(cfg, source=None):
         review_log.replay(entries)
     except (json.JSONDecodeError, KeyError, TypeError) as err:
         raise ValueError(f"{source.name} is not a valid label file: {err}")
-    known = {c["case_id"] for c in cfg.cases}
+    known = {c["case_id"] for c in cfg.refresh()["cases"]}
     unknown = sorted({e["case_id"] for e in entries} - known)
-    if unknown:
-        raise ValueError(f"{source.name} has labels for cases that are not in config.json: {', '.join(unknown)}")
+    later = (f" Labels for {', '.join(unknown)} will appear once you add the SDSC files and videos of "
+             f"{'that case' if len(unknown) == 1 else 'those cases'}.") if unknown else ""
     target = cfg.log_path
     if target.exists() and target.read_bytes() == source.read_bytes():
         return f"{target} already holds these labels. Nothing changed."
@@ -141,4 +134,4 @@ def import_labels(cfg, source=None):
         target.replace(backup)
         note = f" Your previous labels were moved to {backup}."
     shutil.copyfile(source, target)
-    return f"Imported {len(entries)} records from {source.name} into {target}.{note}"
+    return f"Imported {len(entries)} records from {source.name} into {target}.{note}{later}"

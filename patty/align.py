@@ -17,7 +17,7 @@ def grab(path, seconds, height=360):
 
 def sheet(cfg, case_id, out_path, n=6):
     timeline = sdsc.build_timeline(cfg, case_id)
-    boxes = [b for b in sdsc.read_boxes(cfg.sdsc_dir(case_id))
+    boxes = [b for b in sdsc.read_boxes(cfg.boxes_csv(case_id))
              if b["label"] == cfg.label and b["conf"] >= 0.8]
     boxes.sort(key=lambda b: b["frame"])
     rng = random.Random(cfg.seed)

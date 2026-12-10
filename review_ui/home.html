@@ -7,6 +7,7 @@
 <style>
 :root{--bg:#141517;--panel:#1d1f22;--line:#33373c;--text:#e8e9eb;--dim:#a2a7ad;--accent:#4aa3ff;--ok:#3ecf8e;--bad:#ff7a66;--warn:#ffc857}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,"Segoe UI",sans-serif}
 main{max-width:860px;margin:0 auto;padding:28px 20px 60px}
 h1{font-size:24px;margin:0 0 4px}
@@ -28,6 +29,10 @@ input{background:var(--bg);color:var(--text);border:1px solid var(--line);border
 .case:first-of-type{border-top:0}
 .case b{font-size:14.5px}
 .item{display:grid;grid-template-columns:22px 1fr auto;gap:8px;align-items:start;margin:6px 0}
+.cases{margin:10px 0 4px;border-top:1px solid var(--line)}
+.cases .item{margin:0;padding:8px 0;border-bottom:1px solid var(--line)}
+.cases .item button{padding:3px 10px;font-size:13px}
+.prob{color:var(--bad);font-size:13.5px}
 .ok{color:var(--ok)}
 .bad{color:var(--bad)}
 .warn{color:var(--warn)}
@@ -51,9 +56,9 @@ code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding
 
   <section id="s2">
     <h2><span class="n">2</span>Put the videos and SDSC files in their folders</h2>
-    <p class="muted">Click an <b>Open … folder</b> button, then drag the files into the window that opens. Keep the original file names. When done, click <b>Check again</b>.</p>
+    <p class="muted">Put the files of <b>all</b> your surgeries in these two folders, as many as you have. Keep the original file names. Subfolders are fine. Each surgery needs its videos plus two SDSC files: <code>…ToolBoundingBoxes.csv</code> and <code>…Breakdown.csv</code>. To add more surgeries later, add their files and click <b>Check again</b>.</p>
+    <div class="row"><button id="openVideos">Open videos folder</button><button id="openSdsc">Open SDSC folder</button><button id="recheck">Check again</button></div>
     <div id="cases"></div>
-    <div class="row"><button id="recheck">Check again</button></div>
   </section>
 
   <section id="s3">
@@ -64,7 +69,7 @@ code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding
 
   <section id="s4">
     <h2><span class="n">4</span>Prepare the videos</h2>
-    <p class="muted">Turns the videos into images and finds the parts to label. Done once per case; full surgeries can take a long time. Keep this app open until it finishes.</p>
+    <p class="muted">Turns the videos into images and finds the parts to label. Each surgery is done once; surgeries already prepared are skipped. Full surgeries can take a long time. Keep this app open until it finishes.</p>
     <div class="row"><button id="prepare">Prepare videos</button><span id="prepState" class="muted"></span></div>
     <div class="bar" id="bar" hidden><i></i></div>
   </section>
@@ -110,35 +115,32 @@ function render(h) {
   $("s1").className = h.reviewer_set ? "done" : "";
 
   let html = h.ffmpeg ? "" : item(false, "The video tool (ffmpeg) is missing. Please reinstall the app.");
-  for (const c of h.cases) {
-    const csv = Object.entries(c.csvs).map(([k, v]) => v.ok ? esc(v.found[0]) : `<span class="bad">need one file ending in <code>${k}</code>${v.found.length ? ` (found ${v.found.length})` : ""}</span>`).join("<br>");
-    const names = [
-      c.not_on_disk.length ? `Named in the SDSC file but not in the video folder: <b>${c.not_on_disk.map(esc).join(", ")}</b>` : "",
-      c.not_in_csv.length ? `In the video folder but not in the SDSC file: <b>${c.not_in_csv.map(esc).join(", ")}</b>` : "",
-    ].filter(Boolean).join("<br>");
-    const csvOk = Object.values(c.csvs).every(v => v.ok);
-    html += `<div class="case"><b>${esc(c.case_id)}</b>
-      ${item(c.videos.length > 0, c.videos.length ? `Videos: ${c.videos.map(esc).join(", ")}` : "Videos: no .mp4 files yet", `<button data-open="video" data-case="${esc(c.case_id)}">Open video folder</button>`)}
-      ${item(csvOk, `SDSC files:<br>${csv}`, `<button data-open="sdsc" data-case="${esc(c.case_id)}">Open SDSC folder</button>`)}
-      ${c.videos.length && c.csvs["ToolBoundingBoxes.csv"].ok ? item(!names, names || "Video names match the SDSC file") : ""}
-    </div>`;
-  }
+  const n = h.cases.length, bad = n - h.ready;
+  html += n ? `<p>Found <b>${n}</b> ${n === 1 ? "surgery" : "surgeries"}: <span class="ok">${h.ready} ready</span>${bad ? `, <span class="bad">${bad} missing files</span> (skipped until complete)` : ""}.</p>`
+    : '<p class="warn">No SDSC files found yet. Put each surgery\'s <code>…ToolBoundingBoxes.csv</code> and <code>…Breakdown.csv</code> in the SDSC folder.</p>';
+  html += '<div class="cases">' + h.cases.map(c => item(!c.problems.length,
+    `<b>${esc(c.case_id)}</b> <span class="muted">· ${c.videos_found} of ${c.videos.length} video${c.videos.length === 1 ? "" : "s"}${c.prepared ? " · prepared" : ""}</span>`
+      + c.problems.map(x => `<div class="prob">${esc(x)}</div>`).join(""),
+    `<button data-open="case" data-case="${esc(c.case_id)}" title="Show this surgery's SDSC files">Show</button>`)).join("") + "</div>";
+  if (h.unused_videos.length) html += `<p class="muted">Not named in any SDSC file, so not used: ${h.unused_videos.map(esc).join(", ")}</p>`;
   $("cases").innerHTML = html;
-  $("s2").className = h.problems ? "" : "done";
+  $("s2").className = n && !bad ? "done" : "";
 
   $("import").disabled = !h.received.length;
   $("recv").textContent = h.received.length ? `New file: ${h.received.join(", ")}` : "No new file";
 
-  const p = h.prepare, prepared = h.next === "review";
+  const p = h.prepare, prepared = h.next === "review", some = h.cases.some(c => c.prepared);
   $("s4").className = prepared && !p.running ? "done" : "";
-  $("prepare").disabled = !!h.problems || p.running;
-  $("prepare").textContent = prepared ? "Prepare again" : "Prepare videos";
-  if (!p.running) $("prepState").innerHTML = p.error ? `<span class="bad">Failed: ${esc(p.error)}</span>` : prepared ? '<span class="ok">✔ Ready</span>' : h.problems ? "Finish step 2 first." : "";
+  $("prepare").disabled = !h.ffmpeg || !h.ready || p.running;
+  $("prepare").textContent = prepared ? "Prepare again" : some ? "Prepare new videos" : "Prepare videos";
+  if (!p.running) $("prepState").innerHTML = p.error ? `<span class="bad">Failed: ${esc(p.error)}</span>`
+    : prepared ? '<span class="ok">✔ All ready surgeries are prepared</span>' : !h.ready ? "Finish step 2 first."
+    : `${h.cases.filter(c => !c.problems.length && !c.prepared).length} surgery(s) not prepared yet.`;
 
-  const ready = prepared && h.reviewer_set && h.queued_segments > 0;
+  const ready = h.reviewer_set && h.queued_segments > 0;
   $("start").disabled = !ready;
   $("review").disabled = !ready;
-  $("labelState").textContent = !h.reviewer_set ? "Enter your name in step 1 first." : !prepared ? "Prepare the videos in step 4 first."
+  $("labelState").textContent = !h.reviewer_set ? "Enter your name in step 1 first." : !h.queued_segments ? "Prepare the videos in step 4 first."
     : `Finished ${h.finished_segments} of ${h.queued_segments} segments.`;
   $("s5").className = ready && h.finished_segments === h.queued_segments ? "done" : "";
   $("showLabels").disabled = !h.has_labels;
@@ -168,6 +170,8 @@ async function watchPrepare() {
 $("saveName").onclick = () => post("/api/reviewer", {name: $("name").value}).then(r => r && say("Name saved.", "ok"));
 $("name").addEventListener("keydown", e => { if (e.key === "Enter") $("saveName").click(); });
 $("cases").addEventListener("click", e => { const b = e.target.closest("button[data-open]"); if (b) post("/api/open", {kind: b.dataset.open, case: b.dataset.case}); });
+$("openVideos").onclick = () => post("/api/open", {kind: "videos"});
+$("openSdsc").onclick = () => post("/api/open", {kind: "sdsc"});
 $("openWs").onclick = () => post("/api/open", {kind: "workspace"});
 $("openShared").onclick = () => post("/api/open", {kind: "shared"});
 $("showLabels").onclick = () => post("/api/open", {kind: "labels"});
