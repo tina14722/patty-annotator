@@ -104,6 +104,19 @@ def write_all(cfg):
     return segments
 
 
+def add_new_cases(cfg):
+    """Adds the segments of complete cases that are not in the review queue yet. Existing segments, including
+    extended, continued or whole-case ones, are kept. Returns the case IDs that were added."""
+    segments = load(cfg) if cfg.segments_path.exists() else []
+    present = {s["case_id"] for s in segments}
+    added = [c["case_id"] for c in cfg.ready_cases if c["case_id"] not in present]
+    for case_id in added:
+        segments.extend(build_case(cfg, case_id))
+    if added or not cfg.segments_path.exists():
+        save(cfg, segments)
+    return added
+
+
 def save(cfg, segments):
     cfg.segments_path.parent.mkdir(parents=True, exist_ok=True)
     cfg.segments_path.write_text(json.dumps(segments, indent=1, ensure_ascii=False), encoding="utf-8")

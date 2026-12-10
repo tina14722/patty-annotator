@@ -1,36 +1,129 @@
-"""Extracts every case once at 15 fps so a JPG's number equals its SDSC procedure frame."""
+"""Extracts the frames that the review segments need, at 15 fps, so a JPG's number equals its SDSC procedure frame.
+
+Only frames inside segments are written. Each video is decoded once; ffmpeg's select filter drops every other
+frame before it is scaled or saved, so disk use follows the length of the segments, not of the surgery. Frames
+for segments added later (new cases, extended or continued segments, a whole-case review) are extracted when
+this runs again; frames already on disk are kept.
+
+Numbering: after the fps filter, frame n of a video file is case frame offset + n. select keeps frames in order,
+so the k-th written image is the k-th kept frame number.
+"""
 import json
+import shutil
 import subprocess
 
-from . import media, sdsc
+from . import media, review_log, sdsc
 
 
-def _name(n):
-    return f"{n:06d}.jpg"
+def merge(spans):
+    """Merges [start, end) ranges."""
+    out = []
+    for a, b in sorted(spans):
+        if a >= b:
+            continue
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return out
+
+
+def subtract(spans, minus):
+    """Parts of `spans` not covered by `minus`; both merged."""
+    out = []
+    for a, b in spans:
+        for c, d in minus:
+            if d <= a or c >= b:
+                continue
+            if c > a:
+                out.append([a, c])
+            a = max(a, d)
+            if a >= b:
+                break
+        if a < b:
+            out.append([a, b])
+    return out
+
+
+def needed_ranges(cfg, case_id):
+    """Every segment of the case: the review queue plus segments in the label log."""
+    spans = []
+    if cfg.segments_path.exists():
+        spans += [(s["start"], s["end"]) for s in json.loads(cfg.segments_path.read_text(encoding="utf-8"))
+                  if s["case_id"] == case_id]
+    if cfg.log_path.exists():
+        spans += [(s["start"], s["end"]) for s in review_log.replay(review_log.read(cfg.log_path)).values()
+                  if s["case_id"] == case_id]
+    return merge(spans)
+
+
+def case_info_path(cfg, case_id):
+    return cfg.work_dir / "cases" / f"{case_id}.json"
+
+
+def extracted_ranges(cfg, case_id):
+    path = case_info_path(cfg, case_id)
+    if not path.exists():
+        return []
+    info = json.loads(path.read_text(encoding="utf-8"))
+    if "ranges" in info:
+        return info["ranges"]
+    # Written by an older version that extracted every frame of the case.
+    review = info.get("frames", {}).get("review", {})
+    return [[0, review["last"] + 1]] if review.get("last") is not None and not review.get("gap_count") else []
+
+
+def missing_ranges(cfg, case_id):
+    return subtract(needed_ranges(cfg, case_id), extracted_ranges(cfg, case_id))
 
 
 def extract_case(cfg, case_id, progress=None):
-    """`progress(file_name, fraction)` is called while each video file is decoded."""
+    """Extracts the frames the case's segments still need. `progress(file_name, fraction)` reports decoding."""
     timeline = sdsc.build_timeline(cfg, case_id)
-    train = cfg.frames_dir(case_id, "train")
-    review = cfg.frames_dir(case_id, "review")
-    train.mkdir(parents=True, exist_ok=True)
-    review.mkdir(parents=True, exist_ok=True)
-    marks = cfg.work_dir / "extract_done"
-    marks.mkdir(parents=True, exist_ok=True)
-    for t in timeline:
-        mark = marks / f"{case_id}__{t['offset']:06d}.done"
-        if mark.exists():
+    have = extracted_ranges(cfg, case_id)
+    missing = missing_ranges(cfg, case_id)
+    dirs = {kind: cfg.frames_dir(case_id, kind) for kind in ("train", "review")}
+    for d in dirs.values():
+        d.mkdir(parents=True, exist_ok=True)
+    written = 0
+    for i, t in enumerate(timeline):
+        # Frames up to the next file's offset belong to this file; the last file may run past its estimate.
+        upper = timeline[i + 1]["offset"] if i + 1 < len(timeline) else t["offset"] + t["frames"] + 10 * cfg.fps
+        local = [[max(a, t["offset"]) - t["offset"], min(b, upper) - t["offset"]]
+                 for a, b in missing if a < upper and b > t["offset"]]
+        if not local:
             continue
-        graph = (f"[0:v]fps={cfg.fps},split=2[a][b];"
-                 f"[a]scale=-2:{cfg.frame_height}[t];[b]scale=-2:{cfg.review_height}[r]")
-        args = ["-v", "error", "-nostats", "-progress", "pipe:1", "-y", "-i", t["path"], "-filter_complex", graph,
-                "-map", "[t]", "-q:v", "3", "-start_number", str(t["offset"]), str(train / "%06d.jpg"),
-                "-map", "[r]", "-q:v", "4", "-start_number", str(t["offset"]), str(review / "%06d.jpg")]
-        print(f"{case_id}: {t['file']} -> frame {t['offset']}", flush=True)
-        _run_with_progress(args, t, progress)
-        mark.write_text("done\n")
-    return verify_case(cfg, case_id, timeline)
+        print(f"{case_id}: {t['file']} -> {sum(b - a for a, b in local)} frames", flush=True)
+        written += _extract_file(cfg, t, local, dirs, progress)
+    have = merge(have + needed_ranges(cfg, case_id))
+    return write_info(cfg, case_id, timeline, have, written)
+
+
+def _extract_file(cfg, entry, local, dirs, progress):
+    tmp = cfg.work_dir / "tmp_extract"
+    shutil.rmtree(tmp, ignore_errors=True)
+    outs = {kind: tmp / kind for kind in dirs}
+    for d in outs.values():
+        d.mkdir(parents=True)
+    keep = "+".join(f"between(n,{a},{b - 1})" for a, b in local)
+    graph = (f"[0:v]fps={cfg.fps},select='{keep}',split=2[a][b];"
+             f"[a]scale=-2:{cfg.frame_height}[t];[b]scale=-2:{cfg.review_height}[r]")
+    args = ["-v", "error", "-nostats", "-progress", "pipe:1", "-y", "-i", entry["path"], "-filter_complex", graph,
+            "-map", "[t]", "-fps_mode", "passthrough", "-q:v", "3", "-start_number", "0", str(outs["train"] / "%06d.jpg"),
+            "-map", "[r]", "-fps_mode", "passthrough", "-q:v", "4", "-start_number", "0", str(outs["review"] / "%06d.jpg")]
+    _run_with_progress(args, entry, progress)
+    wanted = [entry["offset"] + n for a, b in local for n in range(a, b)]
+    count = 0
+    for kind, d in outs.items():
+        made = sorted(d.glob("*.jpg"))
+        # Only the tail can come up short, when the video has fewer frames than its duration suggests.
+        if len(made) > len(wanted):
+            raise RuntimeError(f"{entry['file']}: ffmpeg wrote {len(made)} frames, expected at most {len(wanted)}")
+        for src, frame in zip(made, wanted):
+            src.replace(dirs[kind] / f"{frame:06d}.jpg")
+        count = len(made)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return count
 
 
 def _run_with_progress(args, entry, progress):
@@ -47,17 +140,14 @@ def _run_with_progress(args, entry, progress):
         progress(entry["file"], 1.0)
 
 
-def verify_case(cfg, case_id, timeline=None):
-    """Confirms frames are contiguous from 0 and writes the case's frame count."""
-    timeline = timeline or sdsc.build_timeline(cfg, case_id)
-    result = {}
+def write_info(cfg, case_id, timeline, ranges, written=0):
+    """Records the case's timeline and which frame ranges are on disk; marks the case as prepared."""
+    present = {}
     for kind in ("train", "review"):
         d = cfg.frames_dir(case_id, kind)
-        nums = sorted(int(p.stem) for p in d.glob("*.jpg"))
-        gaps = sorted(set(range(nums[-1] + 1)) - set(nums)) if nums else []
-        result[kind] = {"count": len(nums), "last": nums[-1] if nums else None, "gaps": gaps[:20], "gap_count": len(gaps)}
-    info = {"case_id": case_id, "timeline": timeline, "frames": result}
-    path = cfg.work_dir / "cases" / f"{case_id}.json"
+        present[kind] = sum(1 for _ in d.glob("*.jpg")) if d.is_dir() else 0
+    info = {"case_id": case_id, "timeline": timeline, "ranges": ranges, "frames": present, "written_now": written}
+    path = case_info_path(cfg, case_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(info, indent=2, ensure_ascii=False), encoding="utf-8")
-    return result
+    return {"ranges": len(ranges), "frames_on_disk": present["review"], "written_now": written}

@@ -4,7 +4,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from . import media, review_log
+from . import frames, media, review_log
 
 VIDEO_NOTE = "PUT_VIDEOS_HERE.txt"
 SDSC_NOTE = "PUT_SDSC_CSV_HERE.txt"
@@ -62,22 +62,15 @@ def status(cfg):
     out["segments"] = cfg.segments_path.exists()
     queued = {s["case_id"] for s in json.loads(cfg.segments_path.read_text(encoding="utf-8"))} if out["segments"] else set()
     for c in out["cases"]:
-        c["prepared"] = c["extracted"] and c["case_id"] in queued
+        c["prepared"] = (c["extracted"] and c["case_id"] in queued
+                         and not frames.missing_ranges(cfg, c["case_id"]))
     if not out["ffmpeg"] or not ready:
         out["next"] = None
-    elif not all(c["extracted"] for c in ready):
+    elif not all(c["prepared"] for c in ready):
         out["next"] = "extract"
-    elif not out["segments"] or segments_stale(cfg, ready):
-        out["next"] = "segments"
     else:
         out["next"] = "review"
     return out
-
-
-def segments_stale(cfg, ready):
-    """True when a ready case was prepared after the review queue was last built."""
-    built = cfg.segments_path.stat().st_mtime
-    return any((cfg.work_dir / "cases" / f"{c['case_id']}.json").stat().st_mtime > built for c in ready)
 
 
 def check(cfg):
@@ -107,31 +100,95 @@ def check(cfg):
     return lines, bad if st["cases"] else 1
 
 
-def import_labels(cfg, source=None):
-    """Copies a received review_log.jsonl into place, backing up an existing one. Returns a message."""
-    if source is None:
-        received = sorted(shared_dir(cfg).glob("*.jsonl"))
-        if len(received) != 1:
-            raise ValueError(f"Put exactly one .jsonl file in {shared_dir(cfg)} (found {len(received)}).")
-        source = received[0]
-    source = Path(source)
+def _read_valid(source):
     try:
         entries = review_log.read(source)
         review_log.replay(entries)
     except (json.JSONDecodeError, KeyError, TypeError) as err:
         raise ValueError(f"{source.name} is not a valid label file: {err}")
+    if not entries:
+        raise ValueError(f"{source.name} has no labels.")
+    return entries
+
+
+def import_labels(cfg, source=None):
+    """Makes a received label file the current one. The current file is kept as a backup first.
+
+    The file holds everyone's records, each with the name of the person who made it, so labeling can be passed
+    from one person to the next. Returns a message.
+    """
+    if source is None:
+        received = sorted(shared_dir(cfg).glob("*.jsonl"))
+        if len(received) != 1:
+            raise ValueError(f"Put exactly one .jsonl file in {shared_dir(cfg)} (found {len(received)}).")
+        source = received[0]
+    source = Path(source).resolve()
+    entries = _read_valid(source)
+    target = cfg.log_path
+    people = sorted({e.get("reviewer") or "unnamed" for e in entries})
     known = {c["case_id"] for c in cfg.refresh()["cases"]}
     unknown = sorted({e["case_id"] for e in entries} - known)
     later = (f" Labels for {', '.join(unknown)} will appear once you add the SDSC files and videos of "
              f"{'that case' if len(unknown) == 1 else 'those cases'}.") if unknown else ""
-    target = cfg.log_path
     if target.exists() and target.read_bytes() == source.read_bytes():
-        return f"{target} already holds these labels. Nothing changed."
+        _record_import(cfg, source, entries, None)
+        return f"These labels ({source.name}) are already in use. Nothing changed."
     target.parent.mkdir(parents=True, exist_ok=True)
-    note = ""
+    backup = None
     if target.exists():
         backup = target.with_name(f"review_log.backup-{datetime.now():%Y%m%d-%H%M%S}.jsonl")
         target.replace(backup)
-        note = f" Your previous labels were moved to {backup}."
     shutil.copyfile(source, target)
-    return f"Imported {len(entries)} records from {source.name} into {target}.{note}{later}"
+    _record_import(cfg, source, entries, backup)
+    note = f" Your previous labels were kept as {backup.name}." if backup else ""
+    return f"Loaded {len(entries)} records by {', '.join(people)} from {source.name}.{note}{later}"
+
+
+def _record_import(cfg, source, entries, backup):
+    info = {"source": str(source), "records": len(entries), "time": datetime.now().isoformat(timespec="seconds"),
+            "people": sorted({e.get("reviewer") or "unnamed" for e in entries})}
+    if backup:
+        info["backup"] = str(backup)
+    (cfg.log_path.parent / "imported_from.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+
+
+def last_import(cfg):
+    path = cfg.log_path.parent / "imported_from.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+EXPORT_NAME = "review_log_export.jsonl"
+
+
+def export_name():
+    return EXPORT_NAME
+
+
+def export_folder(cfg):
+    """The folder of the last export, if it still exists."""
+    info = last_export(cfg)
+    folder = Path(info["path"]).parent if info else None
+    return folder if folder and folder.is_dir() else None
+
+
+def export_labels(cfg, folder):
+    """Copies the whole label file, with every person's records and all changes, into `folder`.
+
+    The file name is always the same, so exporting again replaces the previous export with the latest labels.
+
+    Returns {"path", "time", "records", "people"}.
+    """
+    if not cfg.log_path.exists():
+        raise ValueError("There are no labels yet.")
+    entries = review_log.read(cfg.log_path)
+    target = Path(folder) / export_name()
+    shutil.copyfile(cfg.log_path, target)
+    info = {"path": str(target.resolve()), "time": datetime.now().isoformat(timespec="seconds"),
+            "records": len(entries), "people": sorted({e.get("reviewer") or "unnamed" for e in entries})}
+    (cfg.log_path.parent / "exported_to.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+    return info
+
+
+def last_export(cfg):
+    path = cfg.log_path.parent / "exported_to.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None

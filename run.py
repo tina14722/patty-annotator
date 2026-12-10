@@ -73,7 +73,10 @@ def main():
         out = cfg.work_dir / "align" / f"{args.case}.jpg"
         print(align.sheet(cfg, args.case, out, args.n), out)
     elif args.cmd == "extract":
-        from patty import frames
+        from patty import frames, segments
+        added = segments.add_new_cases(cfg)
+        if added:
+            print("Added to the review queue:", ", ".join(added), flush=True)
         for c in (cfg.ready_cases if args.case is None else [cfg.case(args.case)]):
             print(c["case_id"], frames.extract_case(cfg, c["case_id"]), flush=True)
     elif args.cmd == "segments":

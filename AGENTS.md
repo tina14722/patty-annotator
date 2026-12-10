@@ -22,7 +22,7 @@ Segments come from SDSC tool detections. Every frame where SDSC detected the too
 2. **Never edit or delete lines in `review_log.jsonl`.** It is the only source of labels and is append-only. All other outputs are regenerated from it. If the user wants a change, they make it in the web pages, and the page appends a new record.
 3. **Never publish data.** Videos, frames, SDSC CSVs, `review_log.jsonl`, and everything under `data/`, `work/`, and `output/` must not be committed, uploaded, or shared outside the research team. The `.gitignore` already excludes them, so do not force-add them. Screenshots of the pages show surgical video: delete them after use.
 4. **Keep the server local.** It refuses any request whose `Host` header is not `127.0.0.1` or `localhost`. Do not change this.
-5. **Do not stop a server the user started** unless they ask. Do not click **Quit** or **Prepare videos** on their home page. To check something yourself, run a separate copy with its own work folder (`python3 app_main.py --workspace <temporary folder> --no-browser`) or a separate CLI server on another port (`--port 8770`).
+5. **Do not stop a server the user started** unless they ask. Do not click **Quit** or **Make clips** on their home page. To check something yourself, run a separate copy with its own work folder (`python3 app_main.py --workspace <temporary folder> --no-browser`) or a separate CLI server on another port (`--port 8770`).
 6. Commands that change the review queue (`segments`, `whole-case`, `extend`, `continue`) should be run only when the user asks for them.
 7. Clicking an **Open … folder** button, or calling `POST /api/open`, opens a Finder or Explorer window on the user's screen.
 
@@ -61,14 +61,14 @@ What the app does when launched:
 The home page (`/`) has these steps. Each step's border turns green when it is done:
 
 1. **Your name**: saved to `reviewer` in `config.json` (`POST /api/reviewer`). Labeling is disabled until it is set to something other than `your-name`.
-2. **Videos and SDSC files**: **Open videos folder** / **Open SDSC folder** open `data/videos/` and `data/sdsc/` in Finder / Explorer. The page lists every case found, how many of its videos were found, and what is missing. **Show** reveals a case's SDSC folder. Videos that no SDSC file names are listed as not used. **Check again** rescans. The page also rescans when the browser window regains focus. Incomplete cases do not block the others.
-3. **Labels from a colleague**: **Open shared labels folder** and **Import** (enabled when `shared_labels/` holds a `.jsonl` file that differs from the current log). It does the same as `run.py import-labels` (section 11).
-4. **Prepare the videos**: runs `extract` for every case and then `segments`, in the background, with a progress bar (case, file, percent). It is disabled while step 2 has problems. Running it again skips files that are already extracted.
-5. **Label**: **Start labeling →** (`/label`) and **Review events** (`/refine`). Both are enabled once the videos are prepared and the name is set. It shows how many segments are finished.
+2. **Videos and SDSC files**: **Add videos (.mp4)**, **Add SDSC …ToolBoundingBoxes.csv**, **Add SDSC …Breakdown.csv** (`POST /api/add` with `kind` `video` / `boxes` / `phases`) show the operating system's file dialog (`patty/picker.py`: `osascript` on macOS, PowerShell `OpenFileDialog` on Windows, `zenity` on Linux). The chosen files are hard-linked into `data/videos/` or `data/sdsc/`, or copied in the background with progress (`GET /api/add`) when on another disk. A file with a wrong ending is refused; a different file with the same name already there is refused. **Show** next to the data path opens `data/`. The page lists every case found, how many of its videos were found, and what is missing. **Show** reveals a case's SDSC folder. Videos that no SDSC file names are listed as not used. **Check again** rescans. The page also rescans when the browser window regains focus. Incomplete cases do not block the others.
+3. **Continue from a label file**: **Choose label file** shows a file dialog and loads the chosen `.jsonl` (`POST /api/import` with `{"choose": true}`), like `run.py import-labels --file` (section 11). It replaces the current log after backing it up. The block shows the absolute path of the loaded file, the record count, the people in it, and the backup path (from `output/metadata/imported_from.json`). A file placed in `shared_labels/` by hand still shows an **Import** button.
+4. **Make the clips to label** (button **Make clips**): runs `extract` for every complete case and then `segments`, in the background, with a progress bar (case, file, percent). Incomplete cases are skipped. Running it again skips files that are already extracted.
+5. **Label**: **Start labeling →** (`/label`) and **Review events** (`/refine`). Both are enabled once there are segments and the name is set. It shows how many segments are finished.
 
-The home page also has **Show my label file**, which reveals `output/metadata/review_log.jsonl` in Finder / Explorer for emailing. **Open** next to the work folder path opens the work folder.
+The home page, `/label`, and `/refine` have **⤓ Export labels** (`POST /api/export`): it copies the whole log (every person's records and all edits) as `review_log_export.jsonl` into the folder of the previous export, replacing it; the first time, or with `{"choose": true}` (**Change folder…** on the home page), a folder dialog is shown. The home page shows the absolute path and the people in it (from `output/metadata/exported_to.json`). **Show label file** reveals `output/metadata/review_log.jsonl` in Finder / Explorer. **Open** next to the work folder path opens the work folder.
 
-To add cases, put their videos and SDSC files in the folders and click **Prepare videos** again. Only new cases are prepared.
+To add cases, put their videos and SDSC files in the folders and click **Make clips** again. Only new cases are prepared.
 
 ## 5. Running from source
 
@@ -99,7 +99,7 @@ python3 run.py review    # http://127.0.0.1:8765 ; --port N to change
 
 The `run.py review` server serves the same pages as the app, including the home page, but without the Quit button. Stop it with `Ctrl+C`.
 
-Disk space: frames are extracted at two sizes. For two cases of about 2.5 to 3 hours each, this used about 13 GB (`work/frames_review` 9.8 GB, `work/frames_train` 3.1 GB).
+Disk space: only frames inside segments are extracted, at two sizes. For two cases of about 2.5 to 3 hours each (segments cover 30% and 18% of them), this used 3.4 GB (`work/frames_review` 2.6 GB, `work/frames_train` 0.8 GB) and took about 9 minutes on an Apple M-series Mac. Extracting every frame, as older versions did, used about 13 GB.
 
 ## 6. Configure
 
@@ -147,11 +147,15 @@ Requirements checked by the program:
 
 ## 8. Preparing the videos
 
-The app's **Prepare videos** button, or `python3 run.py extract` followed by `python3 run.py segments`:
+The app's **Make clips** button, or `python3 run.py extract` (`patty/frames.py`):
 
-- `extract` decodes every video at `fps` and writes `work/frames_review/<case_id>/<case frame>.jpg` and `work/frames_train/<case_id>/<case frame>.jpg`. Video duration is read with ffmpeg; frame counts match those from `ffprobe`. When a case is finished, it writes `work/cases/<case_id>.json`, which marks the case as prepared, with a frame summary whose `gap_count` should be 0. It takes a long time for full surgeries. Files already extracted are skipped (markers in `work/extract_done/`).
-- `segments` rewrites the review queue (`work/segments.json`). Existing labels are not affected, because they live in the log.
-- The app reloads the queue after preparing. A `run.py review` server reads the queue when it starts, so restart it after `segments`, `whole-case`, `extend`, or `continue`.
+1. Complete cases that are not in the review queue (`work/segments.json`) yet get their segments from SDSC: every `Cotton Patty` detection, padded by `pad_seconds` and merged. Segments already in the queue are kept, including ones changed by `extend`, `continue`, or `whole-case`.
+2. For each complete case, the frames that its segments need (queue segments plus segments in the label log) and that are not on disk yet are extracted to `work/frames_review/<case_id>/<case frame>.jpg` and `work/frames_train/<case_id>/<case frame>.jpg`. **Only frames inside segments are written.** Each video file is decoded once, and ffmpeg's `select` filter drops other frames before they are scaled or saved. The numbering is the same as extracting every frame (`fps` filter index + the file's SDSC offset); a test checks this byte for byte.
+3. `work/cases/<case_id>.json` records the timeline and the frame ranges on disk (`ranges`). A case is prepared when its segments are covered by those ranges. Files written by older versions, which extracted every frame, are treated as covering the whole case.
+
+After `whole-case`, `extend`, or `continue`, run `extract` (or **Make clips**) again: only the newly needed frames are extracted. `python3 run.py segments` rebuilds the whole queue from SDSC and drops such changes to unlabelled segments; labels are not affected, because they live in the log.
+
+The app reloads the queue after preparing. A `run.py review` server reads the queue when it starts, so restart it after `segments`, `whole-case`, `extend`, `continue`, or `extract`.
 
 ## 9. Page `/label`: labeling
 
@@ -162,8 +166,8 @@ Workflow:
 1. Press `Space` to play. Pause when an insert or remove happens.
 2. Press `I` (insert) or `R` (remove) at the moment of the action. This frame is the key frame. The status line shows "About to record" with the key frame, first frame, and last frame.
 3. Move to the first frame of the action (`←` / `→`, or play) and press `S`. Move to the last frame and press `E`. `S` and `E` only work after `I` or `R`. The key frame must stay between the first and the last frame: `S` is refused after the key frame, `E` is refused before it, and pressing `I` or `R` again (which moves the key frame to the current frame) is refused outside the marked range. Pressing `S` or `E` again replaces the mark.
-4. Press `Enter` to save. **An event cannot be saved without both `S` and `E`.** A second `Enter` is required when the span is longer than 10 s or shorter than 3 frames, or it overlaps another event in the segment.
-5. When the whole segment has been watched, press `N` twice. The next unfinished segment opens. **Segments without any event must also be finished with `N`**, or they will not enter the dataset.
+4. Press `Enter` to save. **An event cannot be saved without both `S` and `E`.** The buttons under the timeline (`#actions`) do the same as the keys by dispatching them: **▲ Insert** / **▼ Remove** (`I` / `R`), then **Start** / **End** (`S` / `E`, showing the marked frame), **Save** (`Enter`, disabled until both are set), and **Cancel** (`Esc`). On a finished segment they are replaced by a hint to reopen it. One `Enter` saves. When the span is longer than 10 s or shorter than 3 frames, or it overlaps another event in the segment, it is still saved and the message says what to check.
+5. When the whole segment has been watched, press `N` twice (the next unfinished segment opens), or click **Mark as finished** once at the top of the record list (the segment stays open). A finished segment shows **Reopen to edit** there instead (same as `O`). **Segments without any event must also be finished with `N`**, or they will not enter the dataset.
 
 | Key | Action |
 |---|---|
@@ -175,7 +179,6 @@ Workflow:
 | `D` | Show / hide SDSC boxes (yellow, with confidence) |
 | `I` / `R` | Start an insert / remove. The current frame is the key frame. |
 | `S` / `E` | Current frame is the first / last frame of the pending event |
-| `C` | Add a note to the pending event |
 | `Enter` | Save the pending event (requires `S` and `E`) |
 | `Esc` | Cancel the pending event |
 | `U` | Undo the last record in this segment (an event is undone together with its span) |
@@ -210,28 +213,29 @@ Use this page to check events after labeling, and to mark spans for events that 
 | `X` twice | Delete this event (it can be restored) |
 | `Z` | Restore a deleted event |
 
-The key frame must be inside the span: `S` is refused after the key frame, `E` is refused before it, and a span that does not contain the key frame cannot be saved. Saving asks for a second `Enter` when the span is longer than 10 s or shorter than 3 frames, or it overlaps another marked event in the same segment. There is no "change label" action. To fix a wrong label, delete the event with `X` `X`, add the correct one with `I` `I` or `R` `R`, then mark its span.
+The key frame must be inside the span: `S` is refused after the key frame, `E` is refused before it, and a span that does not contain the key frame cannot be saved. One `Enter` saves. When the span is longer than 10 s or shorter than 3 frames, or it overlaps another marked event in the same segment, it is still saved, the page stays on the event, and the message says what to check. There is no "change label" action. To fix a wrong label, delete the event with `X` `X`, add the correct one with `I` `I` or `R` `R`, then mark its span.
 
 ## 11. Sharing labels between annotators
 
-The labels are a single file: `<output_dir>/metadata/review_log.jsonl` (by default `output/metadata/review_log.jsonl`). Videos are never shared through this repository.
+There is one label file, `<output_dir>/metadata/review_log.jsonl` (by default `output/metadata/review_log.jsonl`). Every record in it carries the `reviewer` who made it, so one file holds the work of several people and its full history. Labeling is passed from person to person with this file. Videos and labels are never shared through this repository.
 
-**To send labels** (the home page's **Show my label file** reveals the file), send these through a private channel (for example email within the team), not through GitHub:
+**To send labels:** click **⤓ Export labels** (or copy `review_log.jsonl`) and send `review_log_export.jsonl` through a private channel, for example email within the team. If the receiver does not have them yet, also send the SDSC CSVs of each case, and `config.json` only if you changed the settings listed at the end of section 6.
 
-1. `output/metadata/review_log.jsonl`
-2. The SDSC CSVs of each case, if the receiver does not already have them
-3. `config.json`, only if you changed the settings listed at the end of section 6
-
-**To load received labels:**
+**To continue from received labels:**
 
 1. Install the app (or set up from source). The default settings already match. Set your own name.
-2. Put your own copy of the videos in `data/videos/` and the received CSVs in `data/sdsc/`.
-3. Put the received `review_log.jsonl` in `shared_labels/` and click **Import** on the home page, or run `python3 run.py import-labels`. Alternatively, use `--file <path>` to import a file from somewhere else. The command checks that the file is a valid log. Labels for cases whose files are not here yet are kept and appear once those files are added; the message names them. Then it copies the file to `output/metadata/review_log.jsonl`. An existing, different log is first moved to `output/metadata/review_log.backup-<date>-<time>.jsonl`. Importing the same file twice changes nothing.
-4. Click **Prepare videos**, or run `python3 run.py check`, then `extract`, `segments`, and `review` as it suggests.
+2. Add your own copy of the videos and the received CSVs (step 2 of the home page).
+3. Click **Choose label file** on the home page and choose the received file, or run `python3 run.py import-labels --file <path>` (without `--file`, the single `.jsonl` in `shared_labels/` is used). The file must be a valid log. It **replaces** the current log; an existing, different log is first moved to `output/metadata/review_log.backup-<date>-<time>.jsonl`. Loading the same file twice changes nothing. Labels for cases whose files are not here yet are kept and appear once those files are added; the message names them.
+4. Click **Make clips**, or run `python3 run.py extract`.
 
-The server merges the log into the queue. Segments that exist in the log (including ones the sender extended) are shown with their labels. Unlabelled queue segments that overlap them are hidden, so the receiver sees the same segment list as the sender.
+Work in turn: the next person starts from the latest export. Two logs edited separately are not merged; loading one replaces the other (which stays in the backup).
 
-New labels are appended to the same file under the receiver's `reviewer` name. Merging two separately edited logs into one is not supported. To label independently, start with no `review_log.jsonl`.
+How people are shown:
+
+- Each event has `by` (the `reviewer` of its `event` record) and `edited_by` (the `reviewer` of its latest `span`, `note`, `drop`, or `restore` record). New records, including edits of someone else's event, are written under the current `reviewer`.
+- `/api/state`, `/api/events`, and `/api/home` return `people`: the current reviewer first, then everyone else in the log by name. Pages give each person one color in that order.
+- `/label`: one track; each event's marker and span are drawn in its maker's color. The record list shows "by …" and "edited by …" when they differ. Every event has **Add note** / **Edit note** (`POST /api/edit_event` with `action: "note"` and `note`; an empty note clears it; at most 500 characters) and **🗑 Delete** (one click; `drop`). Deleted events (`dropped` in `/api/segment`) are not drawn on the timeline but stay in the list, struck through, with **↩ Recover** (`restore`).
+- `/refine`: the list and the title show who made each event. Buttons under the timeline send the same keys: **Start** / **End** / **Save** / **Cancel** (`S` `E` `Enter` `Esc`), **Add note** / **Edit note**, **Delete** (sends `X` twice) and **Bring back** (`Z`), **New insert here** / **New remove here** (sends `I` / `R` twice). Notes are shown under the buttons and in the event list. Any event can be changed.
 
 ## 12. Build the dataset
 
@@ -267,12 +271,13 @@ If a case has a finished `whole_case` segment, it replaces that case's other seg
 | GET | `/api/hello` | `{"app": "patty-annotator", "workspace": ...}`, used to find a running instance |
 | GET | `/api/home` | Everything the home page shows: per-case file status, `next` step, reviewer, preparation state |
 | GET | `/api/prepare` | Preparation progress: `running`, `done`, `error`, `case`, `file`, `fraction` |
+| GET | `/api/add` | Progress of files being copied in by the Add buttons: `running`, `file`, `fraction`, `error`, `message` |
 | GET | `/api/state` | All segments with status and event counts, last position, `fps`, `reviewer` |
 | GET | `/api/segment?video=<segment>` | One segment: status, `events`, SDSC `boxes` |
 | GET | `/api/events` | All events (deleted ones have `"dropped": true`) |
 | GET | `/frame/<case_id>/<case frame>.jpg` | One review frame |
 | POST | `/api/progress`, `/api/action`, `/api/edit_event` | Used by the pages. They write to the user's files. Do not call them. |
-| POST | `/api/reviewer`, `/api/open`, `/api/import`, `/api/prepare`, `/api/quit` | Home page buttons. They change files, open windows, or stop the app. Do not call them unless the user asks. |
+| POST | `/api/reviewer`, `/api/open`, `/api/add`, `/api/import`, `/api/export`, `/api/prepare`, `/api/quit` | Home page buttons. They change files, open windows, or stop the app. Do not call them unless the user asks. |
 
 To read labels without a server:
 
@@ -293,6 +298,7 @@ One JSON object per line. Common fields: `id` (increasing), `ts`, `reviewer`, `v
 - `event` (`frame`, `label`, `key`, `note`)
 - `complete`, `reopen`, and `undo` (`target`: the id that was undone)
 - `span` (`target`, `first`, `last`; the latest span of an event wins), `drop`, and `restore` (`target`)
+- `note` (`target`, `note`; the latest note of an event replaces the note it was created with)
 
 ## 16. Troubleshooting
 
@@ -301,7 +307,7 @@ One JSON object per line. Common fields: `id` (increasing), `ts`, `reviewer`, `v
 | macOS: "cannot be opened" / "Apple could not verify" | First launch of an unsigned app: **System Settings → Privacy & Security → Open Anyway** (section 4) |
 | Windows: "Windows protected your PC" | Click **More info**, then **Run anyway** |
 | The app starts but no page opens | Launch it again (it reopens the page), or check `app.log` in the work folder for the port |
-| Step 4 shows "Failed: ..." | The message comes from ffmpeg or the SDSC check. Fix the cause and click **Prepare videos** again. |
+| Step 4 shows "Failed: ..." | The message comes from ffmpeg or the SDSC check. Fix the cause and click **Make clips** again. |
 | `Config file not found` (CLI) | Run `python3 run.py setup` |
 | `check` shows `MISSING` or `PROBLEM` | Follow the message: it names the folder or file to fix |
 | Labeling page says "No segments yet" | Prepare the videos on the home page, or run `extract`, then `segments` |

@@ -16,6 +16,7 @@ h2{font-size:13px;color:var(--dim);margin:14px 0 6px;font-weight:600}
 h2:first-child{margin-top:0}
 .nav{margin:0 0 12px}
 .nav a{color:var(--accent)}
+.nav button{margin-left:6px;background:var(--accent);color:#06121f;border:0;border-radius:6px;padding:3px 10px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 #overall{font-size:15px;font-weight:600}
 #bar{height:6px;background:var(--line);border-radius:3px;margin:8px 0 10px;overflow:hidden}
 #bar i{display:block;height:100%;background:var(--accent)}
@@ -33,15 +34,42 @@ main{display:flex;flex-direction:column;min-width:0;min-height:0;padding:12px;ga
 #info{color:var(--dim);font-variant-numeric:tabular-nums}
 #stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:#000;border-radius:8px;overflow:hidden}
 canvas#view{max-width:100%;max-height:100%}
-#timeline{height:34px;width:100%;display:block;cursor:pointer;background:var(--panel);border-radius:6px}
+#timeline{height:36px;width:100%;display:block;cursor:pointer;background:var(--panel);border-radius:6px}
+.who{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+#msg a{color:var(--accent)}
+button.evbtn{margin:3px 0 0 4px;background:none;color:var(--accent);border:1px solid #2f4a66;border-radius:5px;padding:1px 7px;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
+button.evbtn:hover{background:var(--accent);color:#06121f;border-color:var(--accent)}
+button.del{color:var(--remove);border-color:#5a3a35}
+.ev.gone > span:first-child{text-decoration:line-through;opacity:.55}
+button.rec{color:var(--insert);border-color:#28583f}
+button.rec:hover{background:var(--insert);color:#08160f;border-color:var(--insert)}
+#segbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;padding:6px 8px;background:var(--bg);border-radius:6px}
+#segbar button{margin:0}
+.segstate{font-weight:600;color:var(--dim)}
+.segstate.complete{color:var(--insert)}
+.segstate.in_progress{color:var(--accent)}
+button.finish{color:var(--insert);border-color:#28583f}
+button.finish:hover{background:var(--insert);color:#08160f;border-color:var(--insert)}
+button.del:hover{background:var(--remove);color:#1a0e0c;border-color:var(--remove)}
+.evnote{color:var(--warn);font-size:12.5px;margin-top:2px;word-break:break-word}
+.noteedit{margin-top:5px}
+.noteedit input{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--accent);border-radius:5px;padding:4px 6px;font:inherit}
+#actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#actions button{background:#2a2d31;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:7px 14px;font:inherit;cursor:pointer}
+#actions button:hover{border-color:var(--accent)}
+#actions button kbd{margin-left:6px;opacity:.7}
+#actions button kbd{background:transparent;color:inherit;border-color:currentColor}
+#actions .insert-btn{border-color:#28583f;color:var(--insert)}
+#actions .remove-btn{border-color:#5a3a35;color:var(--remove)}
+#actions .set{border-color:var(--accent);background:#1b2c3d}
+#actions .save{background:var(--accent);border-color:var(--accent);color:#06121f;font-weight:600}
+#actions .save:disabled{background:#2a2d31;border-color:var(--line);color:var(--dim);font-weight:400;cursor:default}
+#actions .hint{color:var(--dim);font-size:13px}
 #status{min-height:52px;background:var(--panel);border-radius:8px;padding:8px 12px;border-left:4px solid var(--line)}
 #status.pending{border-left-color:var(--accent)}
 #status.ok{border-left-color:var(--insert)}
 #status.warn{border-left-color:var(--warn)}
 #status b{font-size:16px}
-#notebox{display:none;gap:8px;margin-top:6px}
-#notebox.on{display:flex}
-#note{flex:1;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px}
 .ev{display:flex;justify-content:space-between;gap:8px;padding:5px 6px;border-radius:6px;cursor:pointer}
 .ev:hover{background:#2a2d31}
 .insert{color:var(--insert)}
@@ -72,15 +100,16 @@ td:first-child{width:84px}
 <main>
   <div id="head"><div id="title"></div><div id="info"></div></div>
   <div id="stage"><canvas id="view" width="960" height="540"></canvas></div>
-  <canvas id="timeline" height="34"></canvas>
+  <canvas id="timeline" height="38" title="▲ insert, ▼ remove, colored by who made it."></canvas>
+  <div id="actions"></div>
   <div id="status" role="status" aria-live="polite">
     <div id="msg"></div>
-    <div id="notebox"><input id="note" autocomplete="off"><span class="muted">Enter to save, Esc to cancel</span></div>
   </div>
 </main>
 <aside id="side">
-  <p class="nav"><a href="/">← Home</a> · <a href="/refine">Review events →</a></p>
+  <p class="nav"><a href="/">← Home</a> · <a href="/refine">Review events →</a> <button id="exportBtn" title="Save all labels to your export folder">⤓ Export labels</button></p>
   <h2>Records in this segment</h2>
+  <div id="segbar"></div>
   <div id="events"></div>
   <h2>Labeling</h2>
   <table>
@@ -90,7 +119,6 @@ td:first-child{width:84px}
     <tr><td><kbd>E</kbd></td><td>Last frame (after I or R, not before the key frame)</td></tr>
     <tr><td><kbd>Enter</kbd></td><td>Save (needs S and E)</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Cancel</td></tr>
-    <tr><td><kbd>C</kbd></td><td>Add a note to an event</td></tr>
     <tr><td><kbd>U</kbd></td><td>Undo last record</td></tr>
     <tr><td><kbd>N</kbd></td><td>Finish segment (press twice)</td></tr>
     <tr><td><kbd>O</kbd></td><td>Reopen a finished segment</td></tr>
@@ -137,7 +165,7 @@ const LABEL = {insert: "Insert", remove: "Remove"};
 const STATUS = {pending: "To do", in_progress: "In progress", complete: "Finished"};
 const SOURCE = {sdsc_candidate: "Candidate", random_background: "Background", whole_case: "Whole case"};
 let S = null, seg = null, frame = 0, playing = false, speed = 1, showBoxes = true;
-let pending = null, confirmSave = "", confirmN = false, noteMode = null, lastTick = 0, carry = 0, lastSaved = 0, drawn = -1;
+let pending = null, confirmSave = "", confirmN = false, lastTick = 0, carry = 0, lastSaved = 0, drawn = -1;
 const cache = new Map();
 
 async function api(path, body) {
@@ -184,26 +212,67 @@ function draw() {
   drawTimeline();
   prefetch();
 }
+// One track. Each event is drawn in the color of the person who made it (same order on every page: you first,
+// then everyone else by name). ▲ marks an insert key frame, ▼ a remove key frame, the shaded bar its span.
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const COLORS = ["#4aa3ff", "#f5a623", "#c77dff", "#2ec4b6", "#ff6b9a", "#a0d468", "#ffd166", "#8ecae6"];
+const colorOf = name => COLORS[Math.max(0, (S.people || []).indexOf(name)) % COLORS.length];
+const TOP = 12, ROW = 24;
+function mark(x, y, label, color) {
+  tctx.fillStyle = color;
+  tctx.beginPath();
+  if (label === "insert") { tctx.moveTo(x, y + 3); tctx.lineTo(x - 6, y + ROW - 5); tctx.lineTo(x + 6, y + ROW - 5); }
+  else { tctx.moveTo(x, y + ROW - 5); tctx.lineTo(x - 6, y + 3); tctx.lineTo(x + 6, y + 3); }
+  tctx.closePath(); tctx.fill();
+}
 function drawTimeline() {
-  const w = tl.clientWidth, h = 34, n = seg.end - seg.start;
+  renderActions();
+  const w = tl.clientWidth, h = TOP + ROW + 2, n = seg.end - seg.start;
   if (tl.width !== w) tl.width = w;
-  const x = f => (f - seg.start) / Math.max(1, n - 1) * (w - 1);
+  if (tl.height !== h) { tl.height = h; tl.style.height = `${h}px`; }
+  const x = f => 4 + (f - seg.start) / Math.max(1, n - 1) * (w - 8);
   tctx.clearRect(0, 0, w, h);
   tctx.fillStyle = "#6b5e1f";
-  for (const f of Object.keys(seg.boxes)) tctx.fillRect(x(+f), 6, 1.5, 8);
+  for (const f of Object.keys(seg.boxes)) tctx.fillRect(x(+f), 2, 1.5, 8);
+  tctx.fillStyle = "#25282c"; tctx.fillRect(0, TOP, w, ROW);
   for (const e of seg.events) {
-    tctx.fillStyle = e.label === "insert" ? "#3ecf8e" : "#ff7a66";
-    if (e.first != null) { tctx.globalAlpha = .45; tctx.fillRect(x(e.first), 2, Math.max(3, x(e.last) - x(e.first) + 1), 30); tctx.globalAlpha = 1; }
-    tctx.fillRect(x(e.frame) - 1, 2, 3, 30);
+    const c = colorOf(e.by);
+    if (e.first != null) { tctx.globalAlpha = .4; tctx.fillStyle = c; tctx.fillRect(x(e.first), TOP + 2, Math.max(3, x(e.last) - x(e.first) + 1), ROW - 4); tctx.globalAlpha = 1; }
+    mark(x(e.frame), TOP, e.label, c);
   }
   if (pending) {
-    tctx.fillStyle = pending.label === "insert" ? "#3ecf8e" : "#ff7a66";
-    const a = pending.first ?? pending.last, b = pending.last ?? pending.first;
-    if (a != null) { tctx.globalAlpha = .45; tctx.fillRect(x(Math.min(a, b)), 2, Math.max(3, x(Math.max(a, b)) - x(Math.min(a, b)) + 1), 30); tctx.globalAlpha = 1; }
-    tctx.setLineDash([3, 3]); tctx.strokeStyle = tctx.fillStyle; tctx.strokeRect(x(pending.frame) - 1, 2, 3, 30); tctx.setLineDash([]);
+    const c = colorOf(S.reviewer), a = pending.first ?? pending.last, b = pending.last ?? pending.first;
+    if (a != null) { tctx.globalAlpha = .4; tctx.fillStyle = c; tctx.fillRect(x(Math.min(a, b)), TOP + 2, Math.max(3, x(Math.max(a, b)) - x(Math.min(a, b)) + 1), ROW - 4); tctx.globalAlpha = 1; }
+    tctx.setLineDash([3, 3]); tctx.strokeStyle = c; tctx.strokeRect(x(pending.frame) - 6, TOP + 2, 12, ROW - 4); tctx.setLineDash([]);
   }
   tctx.fillStyle = "#ffffff"; tctx.fillRect(x(frame) - 1, 0, 2, h);
 }
+// Buttons under the timeline do the same as the keys: Insert / Remove first, then Start / End / Save / Cancel.
+let actionsKey = "";
+function renderActions() {
+  const k = seg.status === "complete" ? "done" : pending ? `p:${pending.label}:${pending.frame}:${pending.first}:${pending.last}` : "idle";
+  if (k === actionsKey) return;
+  actionsKey = k;
+  const rel = f => f == null ? "" : ` ${f - seg.start}`;
+  const b = (code, text, cls = "") => `<button data-key="${code}" class="${cls}">${text}</button>`;
+  $("actions").innerHTML = k === "done"
+    ? '<span class="hint">This segment is finished. Click <b>Reopen to edit</b> on the right to add or change events.</span>'
+    : !pending
+      ? b("KeyI", "▲ Insert<kbd>I</kbd>", "insert-btn") + b("KeyR", "▼ Remove<kbd>R</kbd>", "remove-btn")
+        + '<span class="hint">Pause where the patty goes in or comes out, then click.</span>'
+      : b("KeyS", `Start${pending.first != null ? " ✓" + rel(pending.first) : ""}<kbd>S</kbd>`, pending.first != null ? "set" : "")
+        + b("KeyE", `End${pending.last != null ? " ✓" + rel(pending.last) : ""}<kbd>E</kbd>`, pending.last != null ? "set" : "")
+        + `<button data-key="Enter" class="save" ${pending.first == null || pending.last == null ? "disabled" : ""}>Save<kbd>Enter</kbd></button>`
+        + b("Escape", "Cancel<kbd>Esc</kbd>")
+        + `<span class="hint"><b class="${pending.label}">${LABEL[pending.label]}</b> at frame${rel(pending.frame)}. Move to the first frame and click Start, then to the last frame and click End.</span>`;
+}
+$("actions").addEventListener("click", e => {
+  const b = e.target.closest("button[data-key]");
+  if (!b) return;
+  b.blur();
+  const code = b.dataset.key;
+  document.dispatchEvent(new KeyboardEvent("keydown", {code, key: code === "Enter" || code === "Escape" ? code : code.slice(3).toLowerCase(), bubbles: true}));
+});
 function seek(f) {
   frame = Math.min(seg.end - 1, Math.max(seg.start, f));
   if (pending) showPending();
@@ -239,19 +308,55 @@ function showPending() {
   say(`About to record: <b class="${pending.label}">${LABEL[pending.label]}</b> · key frame <b>${t(pending.frame)}</b> · first <b>${t(pending.first)}</b> · last <b>${t(pending.last)}</b>. ${next} <kbd>I</kbd>/<kbd>R</kbd> again moves the key frame here, <kbd>Esc</kbd> cancels.`, "pending");
   drawTimeline();
 }
+// Status of the segment with one button: finish it, or reopen it for editing. One click each.
+function renderSegBar() {
+  const done = seg.status === "complete";
+  $("segbar").innerHTML = `<span class="segstate ${seg.status}">${done ? "✔ Finished" : seg.status === "in_progress" ? "In progress" : "Not started"}</span>`
+    + (done ? `<button class="evbtn" id="reopenBtn" title="Same as the O key">Reopen to edit</button>`
+            : `<button class="evbtn finish" id="finishBtn" title="Same as pressing N twice">Mark as finished</button>`);
+  $("reopenBtn")?.addEventListener("click", e => { e.currentTarget.blur(); reopenSegment(); });
+  $("finishBtn")?.addEventListener("click", e => {
+    e.currentTarget.blur();
+    if (pending) { say("One record is not saved yet. Press <kbd>Enter</kbd> to save or <kbd>Esc</kbd> to cancel.", "warn"); return; }
+    finishSegment(true);
+  });
+}
+function finishSegment(stay) {
+  act({action: "complete", key: "N"}, () => {
+    if (stay) { say("Segment finished. Click <b>Reopen to edit</b> to change it, or pick the next segment on the left.", "ok"); return; }
+    const next = nextTodo();
+    if (next) open(next.video); else say("All segments are done.", "ok");
+  });
+}
+function reopenSegment() {
+  act({action: "reopen", key: "O"}, () => say("Segment reopened. Click <b>Mark as finished</b> when you are done.", "ok"));
+}
 function renderEvents() {
-  const rows = [
-    ...seg.events.map(e => ({f: e.first ?? e.frame, html: `<span class="${e.label}">${LABEL[e.label]}</span>${e.first != null ? ` <small class="muted">${e.first - seg.start}–${e.last - seg.start} (${e.last - e.first + 1} frames)</small>` : ""}`, note: e.note})),
-  ].sort((a, b) => a.f - b.f);
+  renderSegBar();
+  const who = e => `<small class="muted">by ${esc(e.by || "?")}${e.edited_by && e.edited_by !== e.by ? `, edited by ${esc(e.edited_by)}` : ""}</small>`;
+  // Deleted events stay in the list, struck through, with Recover; they are not drawn on the timeline.
+  const rows = [...seg.events, ...(seg.dropped || []).map(e => ({...e, gone: true}))].map(e => ({f: e.first ?? e.frame, note: e.note, id: e.id, gone: e.gone,
+    html: `<span class="who" style="background:${colorOf(e.by)}" title="${esc(e.by || "")}"></span><span class="${e.label}">${LABEL[e.label]}</span>${e.first != null ? ` <small class="muted">${e.first - seg.start}–${e.last - seg.start} (${e.last - e.first + 1} frames)</small>` : ""}<br>${who(e)}`}))
+    .sort((a, b) => a.f - b.f);
   const box = $("events");
   box.replaceChildren();
   if (!rows.length) { box.innerHTML = `<div class="muted">No records yet</div>`; return; }
   for (const r of rows) {
     const d = document.createElement("div");
-    d.className = "ev";
-    d.innerHTML = `<span>${r.html}</span><span class="muted">Frame ${r.f - seg.start}</span>`;
-    if (r.note) d.title = r.note;
-    d.onclick = () => { playing = false; seek(r.f); };
+    d.className = r.gone ? "ev gone" : "ev";
+    const mine = true;
+    d.innerHTML = `<span>${r.html}${r.note ? `<div class="evnote">“${esc(r.note)}”</div>` : ""}</span><span class="muted">Frame ${r.f - seg.start}`
+      + (r.gone ? `<br><button class="evbtn rec" data-recover="${r.id}" title="Put this event back">↩ Recover</button>`
+         : `<br><button class="evbtn" data-note="${r.id}" title="Write a note on this event">${r.note ? "Edit note" : "Add note"}</button><button class="evbtn del" data-id="${r.id}" title="Delete this event">🗑 Delete</button>`)
+      + "</span>";
+    d.onclick = e => {
+      const b = e.target.closest("button.del"), n = e.target.closest("button[data-note]"), rc = e.target.closest("button[data-recover]");
+      if (rc) { e.stopPropagation(); editEvent({action: "restore", target: +rc.dataset.recover}, () => say("Event recovered.", "ok")); return; }
+      if (b) { e.stopPropagation(); removeEvent(+b.dataset.id); return; }
+      if (n) { e.stopPropagation(); editNote(+n.dataset.note, r.note || "", d); return; }
+      if (e.target.closest(".noteedit")) return;
+      playing = false; seek(r.f);
+    };
     box.append(d);
   }
 }
@@ -273,13 +378,47 @@ function renderList() {
   box.querySelector(".on")?.scrollIntoView({block: "nearest"});
 }
 async function open(video, at) {
-  playing = false; pending = null; confirmN = false; closeNote();
+  playing = false; pending = null; confirmN = false;
   cache.clear();
   seg = await api(`/api/segment?video=${encodeURIComponent(video)}`);
   frame = at != null && at >= seg.start && at < seg.end ? at : seg.start;
   $("title").textContent = `${seg.video} · ${SOURCE[seg.source_type]}${seg.phase ? " · " + seg.phase : ""}`;
   renderEvents(); renderList(); draw(); saveProgress(true);
   say(seg.status === "complete" ? "This segment is finished. Press <kbd>O</kbd> to change it." : "Press <kbd>Space</kbd> to play. Pause at an action and press <kbd>I</kbd> or <kbd>R</kbd>, then mark its first and last frame with <kbd>S</kbd> and <kbd>E</kbd>.");
+}
+// Delete drops the event at once; the log keeps it, so Recover in the list puts it back.
+async function removeEvent(id) {
+  await editEvent({action: "drop", target: id}, () => say(`Event deleted. It stays in the list, struck through; click <b>↩ Recover</b> to put it back.`, "ok"));
+}
+// A note opens as a text box inside the record. Enter saves (an empty note removes it), Esc cancels.
+function editNote(id, current, row) {
+  playing = false;
+  row.querySelector(".noteedit")?.remove();
+  const box = document.createElement("div");
+  box.className = "noteedit";
+  box.innerHTML = '<input maxlength="500" placeholder="Type a note, then Enter"><small class="muted">Enter to save · Esc to cancel</small>';
+  row.firstElementChild.append(box);
+  const inp = box.querySelector("input");
+  inp.value = current;
+  inp.focus();
+  inp.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.isComposing) return;            // Enter that confirms Chinese / Japanese input is not "save"
+    if (e.key === "Escape") { renderEvents(); inp.blur(); }
+    if (e.key === "Enter") {
+      inp.disabled = true;
+      editEvent({action: "note", target: id, note: inp.value}, () => say(inp.value.trim() ? "Note saved." : "Note removed.", "ok"));
+    }
+  });
+  inp.addEventListener("click", e => e.stopPropagation());
+}
+async function editEvent(body, done) {
+  try {
+    await api("/api/edit_event", {video: seg.video, ...body});
+    [seg, S] = await Promise.all([api(`/api/segment?video=${encodeURIComponent(seg.video)}`), api("/api/state")]);
+    renderEvents(); renderList(); drawTimeline();
+    done();
+  } catch (err) { say(err.message, "warn"); }
 }
 async function act(body, done) {
   try {
@@ -289,26 +428,13 @@ async function act(body, done) {
     if (done) done();
   } catch (e) { say(e.message, "warn"); }
 }
-function openNote(mode, placeholder) {
-  noteMode = mode; playing = false;
-  $("notebox").classList.add("on");
-  $("note").value = ""; $("note").placeholder = placeholder; $("note").focus();
-}
-function closeNote() { noteMode = null; $("notebox").classList.remove("on"); $("note").blur(); }
 function nextTodo() {
   const i = S.segments.findIndex(s => s.video === seg.video);
   const rest = [...S.segments.slice(i + 1), ...S.segments.slice(0, i)];
   return rest.find(s => s.status !== "complete");
 }
-$("note").addEventListener("keydown", e => {
-  e.stopPropagation();
-  if (e.isComposing) return;
-  if (e.key === "Escape") { closeNote(); if (pending) showPending(); else say("Canceled."); }
-  if (e.key !== "Enter") return;
-  pending.note = $("note").value.trim(); closeNote(); showPending();
-});
 document.addEventListener("keydown", e => {
-  if (!seg || noteMode || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!seg || e.metaKey || e.ctrlKey || e.altKey) return;
   const c = e.code;
   const wasConfirm = confirmN;
   if (c !== "KeyN") confirmN = false;
@@ -327,7 +453,7 @@ document.addEventListener("keydown", e => {
     const label = c === "KeyI" ? "insert" : "remove", key = c === "KeyI" ? "I" : "R";
     if (pending && pending.first != null && frame < pending.first) { say(`The key frame must not be before the first frame (${pending.first - seg.start}).`, "warn"); return; }
     if (pending && pending.last != null && frame > pending.last) { say(`The key frame must not be after the last frame (${pending.last - seg.start}).`, "warn"); return; }
-    pending = pending ? {...pending, label, key, frame} : {label, key, frame, first: null, last: null, note: ""};
+    pending = pending ? {...pending, label, key, frame} : {label, key, frame, first: null, last: null};
     showPending();
   }
   else if (c === "KeyS" || c === "KeyE") {
@@ -338,28 +464,21 @@ document.addEventListener("keydown", e => {
     pending[c === "KeyS" ? "first" : "last"] = frame;
     showPending();
   }
-  else if (c === "KeyC") {
-    if (pending) openNote("note", "Note");
-    else say("Press <kbd>I</kbd> or <kbd>R</kbd> first, then <kbd>C</kbd> to add a note.", "warn");
-  }
   else if (c === "Enter") {
     if (!pending) return;
     const p = pending;
     if (p.first == null || p.last == null) { say("Mark both ends first: <kbd>S</kbd> for the first frame, <kbd>E</kbd> for the last frame.", "warn"); return; }
     if (p.frame < p.first || p.frame > p.last) { say("The key frame must be between the first and the last frame.", "warn"); return; }
-    const notes = [], check = `${p.label}:${p.frame}:${p.first}:${p.last}`, n = p.last - p.first + 1;
+    const notes = [], n = p.last - p.first + 1;
     if (n > 10 * S.fps) notes.push("it is longer than 10 s");
     if (n < 3) notes.push("it is shorter than 3 frames");
     const hit = seg.events.find(o => o.first != null && o.first <= p.last && o.last >= p.first);
     if (hit) notes.push(`it overlaps another ${LABEL[hit.label].toLowerCase()} event`);
-    if (notes.length && confirmSave !== check) {
-      confirmSave = check;
-      say(`Please check: ${notes.join(", and ")}. Press <kbd>Enter</kbd> again to save anyway.`, "warn");
-      return;
-    }
+    // Saved at once; anything unusual is pointed out in the message so it can be fixed or removed.
     pending = null; confirmSave = "";
-    act({action: "event", key: p.key, label: p.label, frame: p.frame, first: p.first, last: p.last, note: p.note},
-        () => say(`Saved: <b class="${p.label}">${LABEL[p.label]}</b> · key frame ${p.frame - seg.start} · frames ${p.first - seg.start}–${p.last - seg.start} (${n} frames). Press <kbd>U</kbd> to undo.`, "ok"));
+    act({action: "event", key: p.key, label: p.label, frame: p.frame, first: p.first, last: p.last},
+        () => say(`Saved: <b class="${p.label}">${LABEL[p.label]}</b> · key frame ${p.frame - seg.start} · frames ${p.first - seg.start}–${p.last - seg.start} (${n} frames).`
+          + (notes.length ? ` Please check: ${notes.join(", and ")}.` : "") + ` Press <kbd>U</kbd> to undo.`, notes.length ? "warn" : "ok"));
   }
   else if (c === "Escape") { if (pending) { pending = null; confirmSave = ""; drawTimeline(); say("Canceled. Nothing was recorded."); } }
 
@@ -368,7 +487,7 @@ document.addEventListener("keydown", e => {
     act({action: "undo", key: "U"}, () => say("Undid the last record.", "ok"));
   }
   else if (c === "KeyO") {
-    act({action: "reopen", key: "O"}, () => say("Segment reopened. Press <kbd>N</kbd> when you are done.", "ok"));
+    reopenSegment();
   }
   else if (c === "KeyN") {
     if (pending) { say("One record is not saved yet. Press <kbd>Enter</kbd> to save or <kbd>Esc</kbd> to cancel.", "warn"); return; }
@@ -379,23 +498,21 @@ document.addEventListener("keydown", e => {
       return;
     }
     confirmN = false;
-    act({action: "complete", key: "N"}, () => {
-      const next = nextTodo();
-      if (next) open(next.video); else say("All segments are done.", "ok");
-    });
+    finishSegment();
   }
 });
 tl.addEventListener("click", e => {
   const r = tl.getBoundingClientRect();
   playing = false;
-  seek(seg.start + Math.round((e.clientX - r.left) / r.width * (seg.end - seg.start - 1)));
+  const left = r.left + 4 / tl.width * r.width, width = r.width * (tl.width - 8) / tl.width;
+  seek(seg.start + Math.round(Math.min(1, Math.max(0, (e.clientX - left) / width)) * (seg.end - seg.start - 1)));
 });
 $("filter").addEventListener("change", () => { renderList(); $("filter").blur(); });
 window.addEventListener("resize", () => seg && drawTimeline());
 window.addEventListener("beforeunload", () => seg && navigator.sendBeacon("/api/progress", new Blob([JSON.stringify({video: seg.video, frame})], {type: "application/json"})));
 (async () => {
   S = await api("/api/state");
-  if (!S.segments.length) { $("overall").textContent = "Nothing to label yet"; say('No segments yet. Go to <a href="/" style="color:var(--accent)">Home</a> and click <b>Prepare videos</b>.', "warn"); return; }
+  if (!S.segments.length) { $("overall").textContent = "Nothing to label yet"; say('No segments yet. Go to <a href="/" style="color:var(--accent)">Home</a> and click <b>Make clips</b>.', "warn"); return; }
   renderList();
   const p = S.progress;
   const first = S.segments.find(s => s.status !== "complete") || S.segments[0];
@@ -404,6 +521,16 @@ window.addEventListener("beforeunload", () => seg && navigator.sendBeacon("/api/
   renderSpeedKeys();
   requestAnimationFrame(t => { lastTick = t; tick(t); });
 })();
+
+// Export labels: the first time a folder is chosen; afterwards the export there is replaced with the latest labels.
+$("exportBtn").addEventListener("click", async e => {
+  e.currentTarget.blur();
+  say("Exporting… If a folder window opens, choose where to save the file (look behind the browser if you do not see it).");
+  try {
+    const r = await (await fetch("/api/export", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"})).json();
+    if (r.error) say(r.error, "warn"); else if (r.message) say(r.message, "ok"); else say("Export canceled.");
+  } catch (err) { say(err.message, "warn"); }
+});
 </script>
 </body>
 </html>

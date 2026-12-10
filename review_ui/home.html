@@ -22,7 +22,11 @@ p{margin:6px 0}
 button{background:#2a2d31;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:7px 13px;font:inherit;font-size:14px;cursor:pointer}
 button:hover:not(:disabled){border-color:var(--accent)}
 button.primary{background:var(--accent);border-color:var(--accent);color:#06121f;font-weight:600}
-button:disabled{opacity:.45;cursor:default}
+button:disabled,button.blocked{opacity:.45;cursor:default}
+.why{margin:8px 0 0;padding:8px 12px;border-left:3px solid var(--bad);background:#2a1f1e;border-radius:4px}
+.why div{margin:3px 0}
+.why a{color:var(--accent);cursor:pointer;text-decoration:underline}
+section.flash{outline:2px solid var(--warn);outline-offset:2px}
 input{background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:7px 10px;font:inherit;width:240px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0}
 .case{border-top:1px solid var(--line);padding:10px 0 4px}
@@ -33,12 +37,16 @@ input{background:var(--bg);color:var(--text);border:1px solid var(--line);border
 .cases .item{margin:0;padding:8px 0;border-bottom:1px solid var(--line)}
 .cases .item button{padding:3px 10px;font-size:13px}
 .prob{color:var(--bad);font-size:13.5px}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-top:5px}
 .ok{color:var(--ok)}
 .bad{color:var(--bad)}
 .warn{color:var(--warn)}
 .bar{height:10px;background:var(--line);border-radius:5px;overflow:hidden;margin:8px 0}
 .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .4s}
-#msg{min-height:22px;margin:0 0 12px}
+#msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);max-width:min(760px,calc(100% - 40px));background:#25282c;border:1px solid var(--line);border-radius:9px;padding:10px 16px;box-shadow:0 6px 24px rgba(0,0,0,.5);z-index:10}
+#msg:empty{display:none}
+#msg.ok{border-color:var(--ok)}
+#msg.bad{border-color:var(--bad)}
 code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:13px}
 </style>
 </head>
@@ -56,34 +64,41 @@ code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding
 
   <section id="s2">
     <h2><span class="n">2</span>Put the videos and SDSC files in their folders</h2>
-    <p class="muted">Put the files of <b>all</b> your surgeries in these two folders, as many as you have. Keep the original file names. Subfolders are fine. Each surgery needs its videos plus two SDSC files: <code>…ToolBoundingBoxes.csv</code> and <code>…Breakdown.csv</code>. To add more surgeries later, add their files and click <b>Check again</b>.</p>
-    <div class="row"><button id="openVideos">Open videos folder</button><button id="openSdsc">Open SDSC folder</button><button id="recheck">Check again</button></div>
+    <p class="muted">Each surgery needs its video file(s) and two SDSC files. Click a button and choose the files in the window that opens; you can choose several at once. Add as many surgeries as you have, now or later. The list below shows what is complete.</p>
+    <div class="row"><button class="primary" data-add="video">Add videos (.mp4)</button><button class="primary" data-add="boxes">Add SDSC …ToolBoundingBoxes.csv</button><button class="primary" data-add="phases">Add SDSC …Breakdown.csv</button></div>
+    <div class="row"><span id="addState" class="muted"></span></div>
+    <div class="bar" id="addBar" hidden><i></i></div>
     <div id="cases"></div>
   </section>
 
   <section id="s3">
-    <h2><span class="n">3</span>Labels from a colleague <span class="muted">(optional)</span></h2>
-    <p class="muted">If someone emailed you their <code>review_log.jsonl</code>, put it in the shared labels folder and click <b>Import</b>. Your current labels are kept as a backup.</p>
-    <div class="row"><button id="openShared">Open shared labels folder</button><button id="import" disabled>Import</button><span id="recv" class="muted"></span></div>
+    <h2><span class="n">3</span>Continue from a label file <span class="muted">(optional)</span></h2>
+    <p class="muted">If someone sent you the latest label file (<code>review_log_export.jsonl</code>), save it anywhere, click the button and choose it. It <b>replaces</b> the labels in this app, so you continue from where they stopped. Every label shows who made it, and you can change any of them. Your previous labels are kept as a backup file. The file you choose is not changed.</p>
+    <div class="row"><button id="importPick">Choose label file (.jsonl)</button><button id="import" hidden>Import</button><span id="recv" class="muted"></span></div>
+    <div id="importState"></div>
   </section>
 
   <section id="s4">
-    <h2><span class="n">4</span>Prepare the videos</h2>
-    <p class="muted">Turns the videos into images and finds the parts to label. Each surgery is done once; surgeries already prepared are skipped. Full surgeries can take a long time. Keep this app open until it finishes.</p>
-    <div class="row"><button id="prepare">Prepare videos</button><span id="prepState" class="muted"></span></div>
+    <h2><span class="n">4</span>Make the clips to label</h2>
+    <p class="muted">A surgery is hours long, so you do not watch all of it. This step uses the videos and SDSC files you added in step 2: wherever SDSC detected a cotton patty, it cuts a short clip of the video around that moment. In step 5 you watch these clips and mark by hand when a patty goes in or comes out.</p>
+    <p class="muted">Each surgery is processed once; surgeries already done are skipped. Only the clips are saved, about 1 to 2 GB per surgery. Every video is still read once, which takes several minutes per surgery, longer on slower computers. Keep this app open until it finishes.</p>
+    <div class="row"><button id="prepare">Make clips</button><span id="prepState" class="muted"></span></div>
+    <div id="prepWhy" class="why" hidden></div>
     <div class="bar" id="bar" hidden><i></i></div>
   </section>
 
   <section id="s5">
     <h2><span class="n">5</span>Label</h2>
     <p id="labelState" class="muted"></p>
-    <div class="row"><button class="primary" id="start" disabled>Start labeling →</button><button id="review" disabled>Review events</button></div>
+    <div class="row"><button class="primary" id="start">Start labeling →</button><button id="review">Review events</button></div>
+    <div id="startWhy" class="why" hidden></div>
   </section>
 
   <section>
-    <h2>Send your labels</h2>
-    <p class="muted">All your labels are in one file, <code>review_log.jsonl</code>. Attach it to an email to your team. Never post it publicly.</p>
-    <div class="row"><button id="showLabels" disabled>Show my label file</button></div>
+    <h2>Export labels</h2>
+    <p class="muted"><b>Export labels</b> saves one file, <code id="exportName">review_log_export.jsonl</code>, with every label in this app, by everyone, with who made and who changed each one and the full history of changes. The first time you choose a folder; after that, each export replaces the file there with the latest labels. The labeling pages have the same button. Send the file to the next person or your team (for example by email). Never post it publicly.</p>
+    <div class="row"><button class="primary" id="export">⤓ Export labels</button><button id="exportTo">Change folder…</button><button id="showLabels" disabled>Show label file</button></div>
+    <div id="exportState"></div>
   </section>
 
   <div class="row" id="quitRow" hidden><button id="quit">Quit Patty Annotator</button><span class="muted">Your labels are saved as you go.</span></div>
@@ -99,7 +114,13 @@ async function api(path, body) {
   if (!res.ok) throw new Error(data.error || "Request failed");
   return data;
 }
-function say(text, kind = "") { $("msg").className = kind; $("msg").textContent = text; }
+let sayTimer = null;
+function say(text, kind = "") {
+  $("msg").className = kind; $("msg").textContent = text;
+  clearTimeout(sayTimer);
+  // Success notes fade after a while; errors stay until the next action.
+  if (kind === "ok") sayTimer = setTimeout(() => say(""), 10000);
+}
 async function post(path, body = {}) {
   try { const r = await api(path, body); if (r.app === undefined && r.cases) render(r); if (r.message) say(r.message, "ok"); return r; }
   catch (e) { say(e.message, "bad"); }
@@ -117,36 +138,97 @@ function render(h) {
   let html = h.ffmpeg ? "" : item(false, "The video tool (ffmpeg) is missing. Please reinstall the app.");
   const n = h.cases.length, bad = n - h.ready;
   html += n ? `<p>Found <b>${n}</b> ${n === 1 ? "surgery" : "surgeries"}: <span class="ok">${h.ready} ready</span>${bad ? `, <span class="bad">${bad} missing files</span> (skipped until complete)` : ""}.</p>`
-    : '<p class="warn">No SDSC files found yet. Put each surgery\'s <code>…ToolBoundingBoxes.csv</code> and <code>…Breakdown.csv</code> in the SDSC folder.</p>';
+    : '<p class="warn">No surgery yet. Add its video and its two SDSC files with the buttons above.</p>';
   html += '<div class="cases">' + h.cases.map(c => item(!c.problems.length,
-    `<b>${esc(c.case_id)}</b> <span class="muted">· ${c.videos_found} of ${c.videos.length} video${c.videos.length === 1 ? "" : "s"}${c.prepared ? " · prepared" : ""}</span>`
+    `<b>${esc(c.case_id)}</b> <span class="muted">· ${c.videos_found} of ${c.videos.length} video${c.videos.length === 1 ? "" : "s"}${c.prepared ? " · clips made" : ""}</span>`
       + c.problems.map(x => `<div class="prob">${esc(x)}</div>`).join(""),
     `<button data-open="case" data-case="${esc(c.case_id)}" title="Show this surgery's SDSC files">Show</button>`)).join("") + "</div>";
   if (h.unused_videos.length) html += `<p class="muted">Not named in any SDSC file, so not used: ${h.unused_videos.map(esc).join(", ")}</p>`;
+  html += `<p class="muted">The files are kept in <code>${esc(h.data_dir)}</code>. <button id="openData">Show</button> <button id="recheck">Check again</button></p>`;
   $("cases").innerHTML = html;
+  $("openData").onclick = () => post("/api/open", {kind: "data"});
+  $("recheck").onclick = () => { say(""); refresh(); };
   $("s2").className = n && !bad ? "done" : "";
 
-  $("import").disabled = !h.received.length;
-  $("recv").textContent = h.received.length ? `New file: ${h.received.join(", ")}` : "No new file";
+  // A file put in shared_labels/ by hand (older instructions) can still be imported.
+  $("import").hidden = !h.received.length;
+  if (h.received.length) $("recv").textContent = `Found in shared_labels: ${h.received.join(", ")}`;
+  const when = s => s ? esc(s.replace("T", " ")) : "";
+  const im = h.imported, dots = names => names.map(n => `<span class="dot" style="background:${COLORS[Math.max(0, h.people.indexOf(n)) % COLORS.length]}"></span> ${esc(n)}`).join(" &nbsp; ");
+  if (!$("importState").dataset.busy) $("importState").innerHTML = im ? `<p><span class="ok">✔ Loaded</span> ${im.records} records on ${when(im.time)} from:<br><code>${esc(im.source)}</code></p>`
+    + `<p class="muted">Labels by: ${dots(im.people || [])}</p>` + (im.backup ? `<p class="muted">Previous labels kept as <code>${esc(im.backup)}</code></p>` : "") : "";
+  $("s3").className = im ? "done" : "";
+  $("exportName").textContent = h.export_name;
+  $("export").classList.toggle("blocked", !h.has_labels);
+  const ex = h.exported;
+  if (!$("exportState").dataset.busy) $("exportState").innerHTML = ex ? `<p><span class="ok">✔ Exported</span> ${ex.records} records${ex.people ? " by " + esc(ex.people.join(", ")) : ""} on ${when(ex.time)} to:<br><code>${esc(ex.path)}</code></p>` : "";
 
   const p = h.prepare, prepared = h.next === "review", some = h.cases.some(c => c.prepared);
   $("s4").className = prepared && !p.running ? "done" : "";
-  $("prepare").disabled = !h.ffmpeg || !h.ready || p.running;
-  $("prepare").textContent = prepared ? "Prepare again" : some ? "Prepare new videos" : "Prepare videos";
+  block("prepare", "prepWhy", prepBlockers(h));
+  $("prepare").textContent = prepared ? "Make clips again" : some ? "Make clips for new surgeries" : "Make clips";
   if (!p.running) $("prepState").innerHTML = p.error ? `<span class="bad">Failed: ${esc(p.error)}</span>`
-    : prepared ? '<span class="ok">✔ All ready surgeries are prepared</span>' : !h.ready ? "Finish step 2 first."
-    : `${h.cases.filter(c => !c.problems.length && !c.prepared).length} surgery(s) not prepared yet.`;
+    : prepared ? '<span class="ok">✔ Clips are ready for every complete surgery</span>' : !h.ready ? "Add a surgery's video and SDSC files in step 2 first."
+    : (n => `${n} ${n === 1 ? "surgery has" : "surgeries have"} no clips yet.`)(h.cases.filter(c => !c.problems.length && !c.prepared).length);
 
   const ready = h.reviewer_set && h.queued_segments > 0;
-  $("start").disabled = !ready;
-  $("review").disabled = !ready;
-  $("labelState").textContent = !h.reviewer_set ? "Enter your name in step 1 first." : !h.queued_segments ? "Prepare the videos in step 4 first."
+  block("start", "startWhy", startBlockers(h));
+  block("review", "startWhy", startBlockers(h));
+  $("labelState").textContent = !h.reviewer_set ? "Enter your name in step 1 first." : !h.queued_segments ? "Make the clips in step 4 first."
     : `Finished ${h.finished_segments} of ${h.queued_segments} segments.`;
   $("s5").className = ready && h.finished_segments === h.queued_segments ? "done" : "";
   $("showLabels").disabled = !h.has_labels;
   $("quitRow").hidden = !h.can_quit;
   if (p.running) watchPrepare();
+  if (h.adding.running && $("addBar").hidden) watchAdd();
 }
+// Buttons that cannot be used yet stay clickable and explain why, with a link to the step to fix.
+const reasons = {};
+// One color per person, in the same order on every page: you first, then everyone else by name.
+const COLORS = ["#4aa3ff", "#f5a623", "#c77dff", "#2ec4b6", "#ff6b9a", "#a0d468", "#ffd166", "#8ecae6"];
+function startBlockers(h) {
+  const out = [];
+  if (!h.reviewer_set) out.push(["Your name is missing. Type it in step 1 and click Save.", "s1"]);
+  if (!h.cases.length) out.push(["No surgery has been added. Add its videos and two SDSC files in step 2.", "s2"]);
+  else if (!h.ready) out.push(["No surgery has all its files yet. The red lines in step 2 say what is missing.", "s2"]);
+  if (h.prepare.running) out.push(["The clips are still being made in step 4. Wait until it finishes.", "s4"]);
+  else if (h.ready && !h.queued_segments) out.push(["The clips have not been made yet. Click Make clips in step 4.", "s4"]);
+  return out;
+}
+function prepBlockers(h) {
+  const out = [];
+  if (!h.ffmpeg) out.push(["The video tool (ffmpeg) is missing. Download the app again.", null]);
+  if (!h.cases.length) out.push(["No surgery has been added. Add its videos and two SDSC files in step 2.", "s2"]);
+  else if (!h.ready) out.push(["No surgery has all its files yet. The red lines in step 2 say what is missing.", "s2"]);
+  if (h.prepare.running) out.push(["The clips are being made right now.", null]);
+  return out;
+}
+function block(id, whyId, list) {
+  reasons[id] = {list, whyId};
+  $(id).classList.toggle("blocked", list.length > 0);
+  $(id).setAttribute("aria-disabled", list.length > 0);
+  if (!list.length && !$(whyId).hidden) $(whyId).hidden = true;
+  else if (!$(whyId).hidden) showWhy(id, false);
+}
+function showWhy(id, jump = false) {
+  const {list, whyId} = reasons[id] || {list: []};
+  if (!list.length) return false;
+  const steps = {s1: "step 1", s2: "step 2", s4: "step 4"};
+  $(whyId).innerHTML = "<b>Cannot start yet:</b>" + list.map(([text, step]) =>
+    `<div>✘ ${esc(text)}${step ? ` <a data-go="${step}">Go to ${steps[step]}</a>` : ""}</div>`).join("");
+  $(whyId).hidden = false;
+  if (jump && list[0][1]) go(list[0][1]);
+  return true;
+}
+function go(step) {
+  const s = $(step);
+  s.scrollIntoView({behavior: "smooth", block: "center"});
+  s.classList.add("flash");
+  setTimeout(() => s.classList.remove("flash"), 1800);
+  if (step === "s1") $("name").focus({preventScroll: true});
+}
+document.addEventListener("click", e => { const a = e.target.closest("a[data-go]"); if (a) go(a.dataset.go); });
+
 async function refresh() { try { render(await api("/api/home")); } catch (e) { say(e.message, "bad"); } }
 async function watchPrepare() {
   if (polling) return;
@@ -170,16 +252,64 @@ async function watchPrepare() {
 $("saveName").onclick = () => post("/api/reviewer", {name: $("name").value}).then(r => r && say("Name saved.", "ok"));
 $("name").addEventListener("keydown", e => { if (e.key === "Enter") $("saveName").click(); });
 $("cases").addEventListener("click", e => { const b = e.target.closest("button[data-open]"); if (b) post("/api/open", {kind: b.dataset.open, case: b.dataset.case}); });
-$("openVideos").onclick = () => post("/api/open", {kind: "videos"});
-$("openSdsc").onclick = () => post("/api/open", {kind: "sdsc"});
+document.querySelectorAll("button[data-add]").forEach(b => b.onclick = async () => {
+  say("Choose the files in the window that opens. If you do not see it, look behind the browser.");
+  const r = await post("/api/add", {kind: b.dataset.add});
+  if (r && !r.message) say("");
+  if (r && r.adding.running) watchAdd();
+});
+async function watchAdd() {
+  $("addBar").hidden = false;
+  document.querySelectorAll("button[data-add]").forEach(b => b.disabled = true);
+  let a = null;
+  while (true) {
+    a = await api("/api/add").catch(() => null);
+    if (!a) break;
+    const pct = Math.round(a.fraction * 100);
+    $("addBar").firstElementChild.style.width = `${pct}%`;
+    $("addState").textContent = a.running ? `Adding ${a.file || ""} · ${pct}%` : "";
+    if (!a.running) break;
+    await new Promise(r => setTimeout(r, 500));
+  }
+  $("addBar").hidden = true;
+  document.querySelectorAll("button[data-add]").forEach(b => b.disabled = false);
+  await refresh();
+  if (a && a.error) say(a.error, "bad"); else if (a && a.message) say(a.message, "ok");
+}
 $("openWs").onclick = () => post("/api/open", {kind: "workspace"});
-$("openShared").onclick = () => post("/api/open", {kind: "shared"});
+$("importPick").onclick = async () => {
+  $("importState").dataset.busy = "1";
+  $("importState").innerHTML = '<p class="muted">Choose the file in the window that opens. If you do not see it, look behind the browser.</p>';
+  try {
+    const r = await api("/api/import", {choose: true});
+    delete $("importState").dataset.busy;
+    render(r);
+  } catch (e) {
+    delete $("importState").dataset.busy;
+    $("importState").innerHTML = `<p class="bad">✘ ${esc(e.message)}</p>`;
+  }
+};
 $("showLabels").onclick = () => post("/api/open", {kind: "labels"});
-$("recheck").onclick = () => { say(""); refresh(); };
+async function exportLabels(choose) {
+  if (!H.has_labels) { $("exportState").innerHTML = '<p class="bad">✘ There are no labels yet. Label something in step 5 first.</p>'; return; }
+  $("exportState").dataset.busy = "1";
+  if (choose || !H.exported) $("exportState").innerHTML = '<p class="muted">Choose a folder in the window that opens. If you do not see it, look behind the browser.</p>';
+  try {
+    const r = await api("/api/export", {choose});
+    delete $("exportState").dataset.busy;
+    render(r);
+    if (!r.message && !r.exported) $("exportState").innerHTML = "";
+  } catch (e) {
+    delete $("exportState").dataset.busy;
+    $("exportState").innerHTML = `<p class="bad">✘ ${esc(e.message)}</p>`;
+  }
+}
+$("export").onclick = () => exportLabels(false);
+$("exportTo").onclick = () => exportLabels(true);
 $("import").onclick = () => post("/api/import");
-$("prepare").onclick = async () => { say(""); const r = await post("/api/prepare"); if (r) watchPrepare(); };
-$("start").onclick = () => { location.href = "/label"; };
-$("review").onclick = () => { location.href = "/refine"; };
+$("prepare").onclick = async () => { if (showWhy("prepare")) return; say(""); const r = await post("/api/prepare"); if (r) watchPrepare(); };
+$("start").onclick = () => { if (!showWhy("start")) location.href = "/label"; };
+$("review").onclick = () => { if (!showWhy("review")) location.href = "/refine"; };
 $("quit").onclick = async () => {
   await api("/api/quit", {}).catch(() => {});
   document.body.innerHTML = '<main><h1>Patty Annotator has quit.</h1><p class="sub">You can close this tab. Open the app again to continue.</p></main>';

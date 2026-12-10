@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import frames, review_log, sdsc, segments as seglib, workspace
+from . import frames, picker, review_log, sdsc, segments as seglib, workspace
 
 # PyInstaller unpacks bundled files under sys._MEIPASS.
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
@@ -39,6 +39,8 @@ class App:
         self.progress_path = cfg.output_dir / "metadata" / "review_progress.json"
         self.prepare_state = {"running": False, "done": False, "error": None, "case": None, "file": None,
                               "fraction": 0.0}
+        self.add_state = {"running": False, "file": None, "fraction": 0.0, "error": None, "message": None}
+        self.dialog = threading.Lock()
         self.on_quit = None
         self.reload()
 
@@ -66,20 +68,28 @@ class App:
             return json.loads(self.progress_path.read_text(encoding="utf-8"))
         return None
 
+    def people(self):
+        """Everyone who made or changed a record, you first; the pages give each person one color in this order."""
+        names = {e.get("reviewer") or "unnamed" for e in self.log.entries}
+        names.discard(self.cfg.reviewer)
+        return [self.cfg.reviewer, *sorted(names)]
+
     def state(self):
         st = self.log.state()
         rows = []
         for s in self.queue:
             live = st.get(s["video"], {})
             rows.append({**s, "status": live.get("status", "pending"), "n_events": len(live.get("events", []))})
-        return {"segments": rows, "progress": self.progress(), "fps": self.cfg.fps, "reviewer": self.cfg.reviewer}
+        return {"segments": rows, "progress": self.progress(), "fps": self.cfg.fps, "reviewer": self.cfg.reviewer,
+                "people": self.people()}
 
     def segment(self, video):
         seg = self.by_id[video]
         live = self.log.state().get(video, {})
         table = self.case_boxes(seg["case_id"])
         boxes = {f: table[f] for f in range(seg["start"], seg["end"]) if f in table}
-        return {**seg, "status": live.get("status", "pending"), "events": live.get("events", []), "boxes": boxes}
+        return {**seg, "status": live.get("status", "pending"), "events": live.get("events", []),
+                "dropped": live.get("dropped", []), "boxes": boxes}
 
     def events(self):
         """Every saved event of every segment, in case order, for the refine page."""
@@ -91,16 +101,19 @@ class App:
                 rows.append({**e, "video": s["video"], "case_id": s["case_id"], "seg_start": s["start"],
                              "seg_end": s["end"], "dropped": e in s["dropped"]})
         rows.sort(key=lambda r: (r["case_id"], r["frame"], r["id"]))
-        return {"events": rows, "fps": self.cfg.fps}
+        return {"events": rows, "fps": self.cfg.fps, "reviewer": self.cfg.reviewer, "people": self.people()}
 
     def home(self):
         st = workspace.status(self.cfg)
         labelled = sum(s["status"] == "complete" for s in self.log.state().values())
-        return {**st, "workspace": str(self.cfg.path.parent), "reviewer": self.cfg.reviewer,
+        return {**st, "workspace": str(self.cfg.path.parent), "data_dir": str(self.cfg.data_root), "reviewer": self.cfg.reviewer,
                 "reviewer_set": self.cfg.reviewer not in ("", DEFAULT_REVIEWER),
                 "labels_file": str(self.cfg.log_path), "has_labels": self.cfg.log_path.exists(),
                 "finished_segments": labelled, "queued_segments": len(self.queue),
-                "prepare": dict(self.prepare_state), "can_quit": self.on_quit is not None}
+                "prepare": dict(self.prepare_state), "adding": dict(self.add_state),
+                "people": self.people() if self.cfg.log_path.exists() else [],
+                "imported": workspace.last_import(self.cfg), "exported": workspace.last_export(self.cfg),
+                "export_name": workspace.export_name(), "can_quit": self.on_quit is not None}
 
     def set_reviewer(self, name):
         name = " ".join(str(name).split())
@@ -118,6 +131,8 @@ class App:
             path = self.cfg.videos_dir
         elif kind == "sdsc":
             path = self.cfg.sdsc_dir
+        elif kind == "data":
+            path = self.cfg.data_root
         elif kind == "case":
             path = Path(self.cfg.case(case_id)["folder"])
         elif kind == "shared":
@@ -131,6 +146,83 @@ class App:
         if path.suffix == "":
             path.mkdir(parents=True, exist_ok=True)
         return path
+
+    def add_files(self, kind, paths=None):
+        """Shows a file dialog (unless `paths` is given) and places the chosen files in the data folder.
+
+        Returns a message, or None if the user cancelled. Copies that take a while continue in the background.
+        """
+        if kind not in ("video", "boxes", "phases"):
+            raise ValueError(f"Unknown file kind: {kind}")
+        if self.add_state["running"]:
+            raise ValueError("Still adding the previous files. Wait until that finishes.")
+        if paths is None:
+            if not self.dialog.acquire(blocking=False):
+                raise ValueError("A file dialog is already open. Look for it behind the browser window.")
+            try:
+                paths = picker.choose(kind)
+            except picker.Cancelled:
+                return None
+            finally:
+                self.dialog.release()
+        plan = picker.check(self.cfg, kind, paths)
+        if not plan:
+            return "These files are already there."
+        self.add_state.update(running=True, file=None, fraction=0.0, error=None, message=None)
+        threading.Thread(target=self._add, args=(plan,), daemon=True).start()
+        return None
+
+    def import_chosen(self):
+        """Shows a file dialog for a received label file and imports it. Returns a message, or "" if cancelled."""
+        if not self.dialog.acquire(blocking=False):
+            raise ValueError("A file dialog is already open. Look for it behind the browser window.")
+        try:
+            path = picker.choose("labels")[0]
+        except picker.Cancelled:
+            return ""
+        finally:
+            self.dialog.release()
+        if not path.name.lower().endswith(".jsonl"):
+            raise ValueError(f"{path.name} is not a label file. Choose the review_log.jsonl you received.")
+        message = workspace.import_labels(self.cfg, path)
+        self.reload()
+        return message
+
+    def export_chosen(self, choose=False):
+        """Copies the label file to the export folder, replacing the previous export.
+
+        The first time, or with `choose`, a folder dialog is shown. Returns a message, or "" if cancelled.
+        """
+        if not self.cfg.log_path.exists():
+            raise ValueError("There are no labels yet.")
+        folder = None if choose else workspace.export_folder(self.cfg)
+        if folder is not None:
+            info = workspace.export_labels(self.cfg, folder)
+            return f"Exported {info['records']} records to {info['path']}"
+        if not self.dialog.acquire(blocking=False):
+            raise ValueError("A dialog is already open. Look for it behind the browser window.")
+        try:
+            folder = picker.choose_folder("Choose the folder to save your labels in")
+        except picker.Cancelled:
+            return ""
+        finally:
+            self.dialog.release()
+        info = workspace.export_labels(self.cfg, folder)
+        return f"Exported {info['records']} records to {info['path']}"
+
+    def _add(self, plan):
+        st = self.add_state
+        try:
+            for i, (src, dest) in enumerate(plan):
+                st.update(file=src.name, fraction=i / len(plan))
+                picker.place(src, dest, lambda x: st.update(fraction=(i + x) / len(plan)))
+            names = ", ".join(src.name for src, _ in plan)
+            st["message"] = f"Added {names}."
+        except Exception as err:
+            traceback.print_exc()
+            st["error"] = f"Could not add {st['file']}: {err}"
+        finally:
+            st.update(running=False, fraction=1.0)
 
     def start_prepare(self):
         if self.prepare_state["running"]:
@@ -146,11 +238,11 @@ class App:
     def _prepare(self):
         st = self.prepare_state
         try:
+            st.update(case=None, file="Finding the clips from SDSC", fraction=0.0)
+            seglib.add_new_cases(self.cfg)
             for c in self.cfg.ready_cases:
                 st.update(case=c["case_id"], file=None, fraction=0.0)
                 frames.extract_case(self.cfg, c["case_id"], lambda f, x: st.update(file=f, fraction=x))
-            st.update(case=None, file="Finding segments", fraction=1.0)
-            seglib.write_all(self.cfg)
             self.reload()
             st.update(done=True, file=None)
         except Exception as err:
@@ -198,6 +290,8 @@ def make_handler(app):
                 self._json(app.home())
             elif url.path == "/api/prepare":
                 self._json(app.prepare_state)
+            elif url.path == "/api/add":
+                self._json(app.add_state)
             elif url.path == "/api/events":
                 self._json(app.events())
             elif url.path == "/api/state":
@@ -225,7 +319,8 @@ def make_handler(app):
                 return
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             url = urlparse(self.path)
-            if url.path in ("/api/reviewer", "/api/open", "/api/import", "/api/prepare", "/api/quit"):
+            if url.path in ("/api/reviewer", "/api/open", "/api/add", "/api/import", "/api/export",
+                            "/api/prepare", "/api/quit"):
                 self._home_action(url.path, body)
                 return
             if body.get("video") not in app.by_id:
@@ -249,7 +344,7 @@ def make_handler(app):
             elif url.path == "/api/edit_event":
                 try:
                     app.log.edit_event(app.by_id[body["video"]], body.get("action"), body.get("target"),
-                                       body.get("first"), body.get("last"))
+                                       body.get("first"), body.get("last"), body.get("note"))
                 except review_log.ReviewError as err:
                     self._json({"error": str(err)}, 400)
                     return
@@ -264,9 +359,16 @@ def make_handler(app):
                     app.set_reviewer(body.get("name", ""))
                 elif path == "/api/open":
                     reveal(app.folder(body.get("kind"), body.get("case")))
+                elif path == "/api/add":
+                    message = app.add_files(body.get("kind")) or ""
+                elif path == "/api/export":
+                    message = app.export_chosen(bool(body.get("choose")))
                 elif path == "/api/import":
-                    message = workspace.import_labels(app.cfg)
-                    app.reload()
+                    if body.get("choose"):
+                        message = app.import_chosen()
+                    else:
+                        message = workspace.import_labels(app.cfg)
+                        app.reload()
                 elif path == "/api/prepare":
                     app.start_prepare()
                 elif path == "/api/quit":

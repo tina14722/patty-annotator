@@ -278,17 +278,21 @@ def test_same_video_names_in_two_surgeries_use_the_nearest_folder(tmp_path):
     assert any(p.startswith("dup.mp4 exists in several folders") for p in problems)
 
 
-def test_import_labels_backs_up_existing_log(tmp_path):
+def test_importing_replaces_the_labels_and_keeps_a_backup(tmp_path):
     from patty import workspace
     cfg = make_cfg(tmp_path)
     workspace.setup(cfg)
     mine = review_log.Log(cfg.log_path, "me")
     mine.apply(SEG, "complete", "N")
-    theirs = review_log.Log(tmp_path / "shared_labels" / "review_log.jsonl", "them")
+    old = cfg.log_path.read_bytes()
+    theirs = review_log.Log(tmp_path / "shared_labels" / "review_log.jsonl", "Ann Lee")
     theirs.apply(SEG, "event", "I", "insert", 15, first=12, last=18)
-    workspace.import_labels(cfg)
+    assert "Loaded 2 records by Ann Lee" in workspace.import_labels(cfg)
     assert cfg.log_path.read_bytes() == theirs.path.read_bytes()
-    assert len(list(cfg.log_path.parent.glob("review_log.backup-*.jsonl"))) == 1
+    backups = list(cfg.log_path.parent.glob("review_log.backup-*.jsonl"))
+    assert len(backups) == 1 and backups[0].read_bytes() == old
+    info = workspace.last_import(cfg)
+    assert info["source"] == str(theirs.path.resolve()) and info["people"] == ["Ann Lee"]
     assert "Nothing changed" in workspace.import_labels(cfg)
     later = review_log.Log(tmp_path / "other.jsonl", "x")
     later.apply({**SEG, "case_id": "zz"}, "complete", "N")
@@ -296,3 +300,77 @@ def test_import_labels_backs_up_existing_log(tmp_path):
     (tmp_path / "bad.jsonl").write_text("not json\n")
     with pytest.raises(ValueError):
         workspace.import_labels(cfg, tmp_path / "bad.jsonl")
+
+
+def test_events_show_who_made_and_who_changed_them(tmp_path):
+    path = tmp_path / "log.jsonl"
+    review_log.Log(path, "Ann").apply(SEG, "event", "I", "insert", 15, first=12, last=18)
+    bob = review_log.Log(path, "Bob")
+    eid = bob.state()[SEG["video"]]["events"][0]["id"]
+    assert bob.state()[SEG["video"]]["events"][0]["by"] == "Ann"
+    bob.edit_event(SEG, "span", eid, first=13, last=17)
+    event = bob.state()[SEG["video"]]["events"][0]
+    assert (event["by"], event["edited_by"], event["first"]) == ("Ann", "Bob", 13)
+    assert [e["reviewer"] for e in review_log.read(path)] == ["Ann", "Ann", "Bob"]
+
+
+def test_export_copies_every_record_with_its_history(tmp_path):
+    from patty import workspace
+    cfg = make_cfg(tmp_path)
+    with pytest.raises(ValueError):
+        workspace.export_labels(cfg, tmp_path)
+    review_log.Log(cfg.log_path, "Ann").apply(SEG, "event", "I", "insert", 15, first=12, last=18)
+    review_log.Log(cfg.log_path, "Jo").apply(SEG, "complete", "N")
+    out = tmp_path / "exports"
+    out.mkdir()
+    info = workspace.export_labels(cfg, out)
+    exported = Path(info["path"])
+    assert exported.parent == out.resolve() and exported.name.startswith("review_log_")
+    assert exported.read_bytes() == cfg.log_path.read_bytes()
+    assert info["records"] == 3 and info["people"] == ["Ann", "Jo"]
+    assert workspace.last_export(cfg)["path"] == info["path"] and workspace.export_folder(cfg) == out.resolve()
+    # Exporting again replaces the same file with the latest labels.
+    review_log.Log(cfg.log_path, "Jo").apply(SEG, "reopen", "O")
+    again = workspace.export_labels(cfg, out)
+    assert again["path"] == info["path"] and again["records"] == 4 and len(list(out.iterdir())) == 1
+
+
+def test_add_files_links_or_copies_into_the_data_folder(tmp_path, monkeypatch):
+    from patty import picker, workspace
+    cfg = make_cfg(tmp_path)
+    workspace.setup(cfg)
+    outside = tmp_path / "elsewhere"
+    _csvs(outside, "Case_9", ["v9.mp4"])
+    (outside / "v9.mp4").write_bytes(b"video")
+    with pytest.raises(ValueError, match="ending in .mp4"):
+        picker.check(cfg, "video", [outside / "Case_9-Surgery-Breakdown.csv"])
+    for kind, name in (("video", "v9.mp4"), ("boxes", "Case_9-Surgery-ToolBoundingBoxes.csv"),
+                       ("phases", "Case_9-Surgery-Breakdown.csv")):
+        for src, dest in picker.check(cfg, kind, [outside / name]):
+            assert picker.place(src, dest) in ("linked", "copied")
+    assert (cfg.videos_dir / "v9.mp4").read_bytes() == b"video"
+    assert picker.check(cfg, "video", [outside / "v9.mp4"]) == []
+    (outside / "other").mkdir()
+    (outside / "other" / "v9.mp4").write_bytes(b"different")
+    with pytest.raises(ValueError, match="already in"):
+        picker.check(cfg, "video", [outside / "other" / "v9.mp4"])
+    assert workspace.status(cfg)["ready"] == 1
+    dest = tmp_path / "copy.mp4"
+    seen = []
+
+    def no_link(a, b):
+        raise OSError("another disk")
+    monkeypatch.setattr(picker.os, "link", no_link)
+    assert picker.place(outside / "v9.mp4", dest, seen.append) == "copied"
+    assert dest.read_bytes() == b"video" and seen[-1] == 1.0
+
+
+def test_a_saved_event_can_get_a_note_later(log):
+    log.apply(SEG, "event", "I", "insert", 15, first=12, last=18, note="first")
+    eid = log.state()[SEG["video"]]["events"][0]["id"]
+    log.edit_event(SEG, "note", eid, note="  patty   half hidden ")
+    assert log.state()[SEG["video"]]["events"][0]["note"] == "patty half hidden"
+    log.edit_event(SEG, "note", eid, note="")
+    assert log.state()[SEG["video"]]["events"][0]["note"] == ""
+    with pytest.raises(review_log.ReviewError):
+        log.edit_event(SEG, "note", eid, note="x" * 501)
