@@ -1,6 +1,7 @@
 """Desktop entry point: prepares the work folder, starts the local server and opens the browser.
 
-If the app is already running for the same work folder, it only opens the browser again.
+If the app is already running for the same work folder, it only opens the browser again. The packaged macOS
+app runs inside a Cocoa event loop (see macapp.py) so that it has a Dock icon and reopens the page.
 """
 import argparse
 import json
@@ -96,12 +97,18 @@ def main(argv=None):
             (folder / "smoke-test-error.log").write_text(traceback.format_exc(), encoding="utf-8")
             raise SystemExit(1)
         return
-    httpd, _, url = start(cfg)
-    if not args.no_browser:
-        webbrowser.open(url)
+    httpd, app, url = start(cfg)
     if httpd is None:
+        if not args.no_browser:
+            webbrowser.open(url)
         return
     print(f"Serving {folder} at {url}", flush=True)
+    if sys.platform == "darwin" and getattr(sys, "frozen", False):
+        from . import macapp
+        macapp.run(httpd, app, url, open_browser=not args.no_browser)
+        return
+    if not args.no_browser:
+        webbrowser.open(url)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

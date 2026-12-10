@@ -55,7 +55,8 @@ What the app does when launched:
 
 1. It uses the work folder `~/Patty Annotator` (macOS: `/Users/<name>/Patty Annotator`; Windows: `C:\Users\<name>\Patty Annotator`). This location is outside synced Documents folders on purpose. It creates `config.json` from `config.example.json` if missing, and creates `data/<dir>/video/`, `data/<dir>/sdsc/`, and `shared_labels/`, each with a `PUT_..._HERE.txt` note.
 2. It starts the server on the first free port from 8765 to 8785 and opens `http://127.0.0.1:<port>/` in the default browser. If the app is already running for the same work folder, it only opens the browser again.
-3. It has no window and no Dock icon. The browser page is the interface. **Quit Patty Annotator** at the bottom of the home page stops it. In a packaged build, output goes to `app.log` in the work folder.
+3. It has no window. The browser page is the interface. **Quit Patty Annotator** at the bottom of the home page stops it. In a packaged build, output goes to `app.log` in the work folder.
+4. On macOS the packaged app runs a Cocoa event loop (`patty/macapp.py`, PyObjC). It has a Dock icon and an app menu. macOS does not start a second copy of a running app; it sends a reopen event instead, so opening the app again or clicking the Dock icon opens the page again. Dock → Quit, `⌘Q`, and the page's Quit button all stop the server and exit. Running from source (`app_main.py`) does not use this loop.
 
 The home page (`/`) has these steps. Each step's border turns green when it is done:
 
