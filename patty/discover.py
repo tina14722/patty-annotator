@@ -110,5 +110,5 @@ def scan(root):
         if len(same) > 1:
             for c in same:
                 c["problems"].append(f"{len(same)} SDSC files give the same case name '{cid}'; keep only one")
-    unused = sorted(str(p.relative_to(root)) for ps in videos.values() for p in ps if p not in used)
+    unused = sorted(p.relative_to(root).as_posix() for ps in videos.values() for p in ps if p not in used)
     return {"cases": cases, "unused_videos": unused}
