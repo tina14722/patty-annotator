@@ -16,6 +16,7 @@ h2{font-size:13px;color:var(--dim);margin:14px 0 6px;font-weight:600}
 h2:first-child{margin-top:0}
 .nav{margin:0 0 12px}
 .nav a{color:var(--accent)}
+.nav button{margin-left:6px;background:var(--accent);color:#06121f;border:0;border-radius:6px;padding:3px 10px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
 #overall{font-size:15px;font-weight:600}
 #bar{height:6px;background:var(--line);border-radius:3px;margin:8px 0 10px;overflow:hidden}
 #bar i{display:block;height:100%;background:var(--accent)}
@@ -50,6 +51,22 @@ td:first-child{width:84px}
 #speedkeys label{white-space:nowrap;font-size:12.5px}
 #speedkeys input{width:38px;background:#141517;color:inherit;border:1px solid #33373c;border-radius:4px;padding:1px 3px;font:inherit}
 #speedkeys button{grid-column:1/-1;background:none;border:1px solid #33373c;border-radius:4px;color:#a2a7ad;font:inherit;font-size:12px;cursor:pointer;padding:2px}
+#actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#actions button{background:#2a2d31;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:6px 12px;font:inherit;cursor:pointer}
+#actions button:hover{border-color:var(--accent)}
+#actions button kbd{margin-left:6px;opacity:.7}
+#actions button kbd{background:transparent;color:inherit;border-color:currentColor}
+#actions .set{border-color:var(--accent);background:#1b2c3d}
+#actions .save{background:var(--accent);border-color:var(--accent);color:#06121f;font-weight:600}
+#actions .del{border-color:#5a3a35;color:var(--remove)}
+#actions .note{border-color:#2f4a66;color:var(--accent)}
+#actions .insert-btn{border-color:#28583f;color:var(--insert)}
+#actions .remove-btn{border-color:#5a3a35;color:var(--remove)}
+#actions .sep{width:1px;align-self:stretch;background:var(--line);margin:0 4px}
+#actions .hint{color:var(--dim);font-size:13px}
+#noteRow input{width:100%;margin-top:6px;background:var(--bg);color:var(--text);border:1px solid var(--accent);border-radius:6px;padding:6px 8px;font:inherit}
+.evnote{color:var(--warn);font-size:12.5px}
+.who{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
 </style>
 </head>
 <body>
@@ -69,10 +86,12 @@ td:first-child{width:84px}
   <div id="stage"><canvas id="view" width="960" height="540"></canvas></div>
   <canvas id="timeline" height="56"></canvas>
   <div id="span"></div>
+  <div id="actions"></div>
+  <div id="noteRow"></div>
   <div id="status" role="status" aria-live="polite"></div>
 </main>
 <aside id="side">
-  <p class="nav"><a href="/">← Home</a> · <a href="/label">Back to labeling</a></p>
+  <p class="nav"><a href="/">← Home</a> · <a href="/label">Back to labeling</a> <button id="exportBtn" title="Save all labels to your export folder">⤓ Export labels</button></p>
   <h2>Mark</h2>
   <table>
     <tr><td><kbd>S</kbd></td><td>This frame is the first frame (not after the key frame)</td></tr>
@@ -128,6 +147,11 @@ function renderSpeedKeys() {
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2, 3];
 const LABEL = {insert: "Insert", remove: "Remove"}, COLOR = {insert: "#3ecf8e", remove: "#ff7a66"};
 const CLIP = 75;                      // frames shown on each side of the old key frame
+// Each event shows who made it, in that person's color (same order on every page). Anyone can change any event.
+const COLORS = ["#4aa3ff", "#f5a623", "#c77dff", "#2ec4b6", "#ff6b9a", "#a0d468", "#ffd166", "#8ecae6"];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+let people = [];
+const colorOf = name => COLORS[Math.max(0, people.indexOf(name)) % COLORS.length];
 let all = [], fps = 15, ev = null, lo = 0, hi = 0, frame = 0, first = null, last = null;
 let playing = false, partOnly = false, speed = 0.5, lastTick = 0, carry = 0, drawn = -1, confirmX = false, confirmSave = "", confirmAdd = "", busy = false;
 const cache = new Map();
@@ -165,7 +189,53 @@ function draw() {
   drawn = frame;
   for (let i = 1; i <= 45; i++) if (frame + i <= hi) img(frame + i);
 }
+// Buttons under the timeline do the same as the keys (they send the key), so all checks stay the same.
+let actionsKey = "";
+function renderActions() {
+  const k = [ev.id, ev.by, ev.edited_by, ev.dropped, first, last, ev.first, ev.last, ev.note, frame === ev.frame].join("|");
+  if (k === actionsKey) return;
+  actionsKey = k;
+  const b = (code, text, cls = "", times = 1) => `<button data-key="${code}" data-times="${times}" class="${cls}">${text}</button>`;
+  const sep = '<span class="sep"></span>';
+  const add = b("KeyI", "▲ New insert here<kbd>I</kbd>", "insert-btn", 2) + b("KeyR", "▼ New remove here<kbd>R</kbd>", "remove-btn", 2);
+  let html;
+  if (ev.dropped) html = b("KeyZ", "Bring back<kbd>Z</kbd>", "save") + '<span class="hint">This event is deleted.</span>';
+  else html = b("KeyS", `Start${first != null ? " ✓ " + rel(first) : ""}<kbd>S</kbd>`, first != null ? "set" : "")
+    + b("KeyE", `End${last != null ? " ✓ " + rel(last) : ""}<kbd>E</kbd>`, last != null ? "set" : "")
+    + b("Enter", "Save<kbd>Enter</kbd>", "save") + b("Escape", "Cancel<kbd>Esc</kbd>")
+    + sep + `<button data-note="1" class="note">${ev.note ? "Edit note" : "Add note"}</button>` + b("KeyX", "🗑 Delete<kbd>X</kbd>", "del", 2)
+    + sep + add;
+  $("actions").innerHTML = html;
+  $("noteRow").innerHTML = ev.note ? `<span class="evnote">Note: “${esc(ev.note)}”</span>` : "";
+}
+$("actions").addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  b.blur();
+  if (b.dataset.note) { openNote(); return; }
+  const code = b.dataset.key;
+  for (let i = 0; i < +b.dataset.times; i++)
+    document.dispatchEvent(new KeyboardEvent("keydown", {code, key: code === "Enter" || code === "Escape" ? code : code.slice(3).toLowerCase(), bubbles: true}));
+});
+// The note opens as a text box under the buttons. Enter saves (an empty note removes it), Esc cancels.
+function openNote() {
+  playing = false;
+  $("noteRow").innerHTML = '<input maxlength="500" placeholder="Type a note, then Enter (Esc to cancel)">';
+  const inp = $("noteRow").firstElementChild;
+  inp.value = ev.note || "";
+  inp.focus();
+  inp.addEventListener("keydown", e => {
+    e.stopPropagation();
+    if (e.isComposing) return;
+    if (e.key === "Escape") { actionsKey = ""; renderActions(); }
+    if (e.key === "Enter") {
+      const text = inp.value;
+      edit({action: "note", note: text}, () => { open(ev); say(text.trim() ? "Note saved." : "Note removed.", "ok"); });
+    }
+  });
+}
 function drawTimeline() {
+  renderActions();
   const w = tl.clientWidth, h = 56, n = hi - lo + 1;
   if (tl.width !== w) tl.width = w;
   const x = f => (f - lo) / n * w, cell = w / n;
@@ -214,7 +284,8 @@ function tick(t) {
 }
 function renderList() {
   const live = all.filter(e => !e.dropped), done = live.filter(isDone).length;
-  $("overall").textContent = `Done ${done} / ${live.length}` + (all.length > live.length ? ` · Deleted ${all.length - live.length}` : "");
+  const gone = all.length - live.length;
+  $("overall").textContent = `Done ${done} / ${live.length}` + (gone ? ` · Deleted ${gone}` : "");
   $("bar").firstElementChild.style.width = `${live.length ? done / live.length * 100 : 0}%`;
   const f = $("filter").value, box = $("rows");
   box.replaceChildren();
@@ -223,7 +294,8 @@ function renderList() {
     if (!keep) return;
     const b = document.createElement("button");
     b.className = "row" + (e === ev ? " on" : "") + (e.dropped ? " gone" : "");
-    b.innerHTML = `<span>${i + 1}. <span class="${e.label}">${LABEL[e.label]}</span><br><small>${e.case_id} · frame ${e.frame - e.seg_start}</small></span><span class="tag ${isDone(e) ? "done" : ""}">${e.dropped ? "Deleted" : isDone(e) ? `${e.last - e.first + 1} frames` : "To do"}</span>`;
+    const who = `<span class="who" style="background:${colorOf(e.by)}" title="${esc(e.by || "")}"></span>`;
+    b.innerHTML = `<span>${i + 1}. ${who}<span class="${e.label}">${LABEL[e.label]}</span><br><small>${e.case_id} · frame ${e.frame - e.seg_start} · by ${esc(e.by || "?")}</small>${e.note ? `<br><small class="evnote">“${esc(e.note)}”</small>` : ""}</span><span class="tag ${isDone(e) ? "done" : ""}">${e.dropped ? "Deleted" : isDone(e) ? `${e.last - e.first + 1} frames` : "To do"}</span>`;
     b.onclick = () => { b.blur(); if (leave()) open(e); };
     box.append(b);
   });
@@ -243,7 +315,7 @@ function open(e) {
   lo = Math.max(e.seg_start, Math.min(e.frame - CLIP, first ?? e.frame));
   hi = Math.min(e.seg_end - 1, Math.max(e.frame + CLIP, last ?? e.frame));
   frame = first ?? lo; drawn = -1;
-  $("title").innerHTML = `${all.indexOf(e) + 1} / ${all.length} · <span class="${e.label}">${LABEL[e.label]}</span> · ${e.case_id} · ${e.video}`;
+  $("title").innerHTML = `${all.indexOf(e) + 1} / ${all.length} · <span class="who" style="background:${colorOf(e.by)}"></span>by ${esc(e.by || "?")}${e.edited_by && e.edited_by !== e.by ? `, edited by ${esc(e.edited_by)}` : ""} · <span class="${e.label}">${LABEL[e.label]}</span> · ${e.case_id} · ${e.video}`;
   renderList(); draw();
   if (e.dropped) say("This event is deleted. Press <kbd>Z</kbd> to bring it back.", "warn");
   else say(isDone(e) ? "Already marked. Change it with <kbd>S</kbd> or <kbd>E</kbd>, then <kbd>Enter</kbd>." : "Press <kbd>Space</kbd> to play. Stop on the first frame and press <kbd>S</kbd>, stop on the last frame and press <kbd>E</kbd>, then <kbd>Enter</kbd>.");
@@ -281,17 +353,14 @@ function save() {
   if (first == null || last == null) { say("Mark both: <kbd>S</kbd> for the first frame, <kbd>E</kbd> for the last frame.", "warn"); return; }
   if (first > last) { say("The first frame is after the last frame.", "warn"); return; }
   if (ev.frame < first || ev.frame > last) { say("The key frame (white diamond) must be between the first and the last frame. Press <kbd>K</kbd> to jump to it.", "warn"); return; }
-  const notes = [], key = `${ev.id}:${first}:${last}`;
+  const notes = [];
   if (last - first + 1 > 10 * fps) notes.push("it is longer than 10 s");
   if (last - first + 1 < 3) notes.push("it is shorter than 3 frames");
   const hit = all.find(o => o !== ev && o.video === ev.video && !o.dropped && isDone(o) && o.first <= last && o.last >= first);
   if (hit) notes.push(`it overlaps another ${LABEL[hit.label].toLowerCase()} event`);
-  if (notes.length && confirmSave !== key) {
-    confirmSave = key; playing = false;
-    say(`Please check: ${notes.join(", and ")}. Press <kbd>Enter</kbd> again to save anyway.`, "warn");
-    return;
-  }
+  // Saved at once. If anything looks unusual, stay on this event and say what to check; otherwise go on.
   edit({action: "span", first, last}, () => {
+    if (notes.length) { open(ev); say(`Saved. Please check: ${notes.join(", and ")}.`, "warn"); return; }
     const i = all.indexOf(ev), next = [...all.slice(i + 1), ...all.slice(0, i)].find(e => !e.dropped && !isDone(e));
     if (next) open(next);
     else { open(ev); say("All events are marked.", "ok"); }
@@ -317,7 +386,7 @@ document.addEventListener("keydown", e => {
   else if (c === "BracketRight") { speed = SPEEDS.find(v => v > speed) ?? SPEEDS[SPEEDS.length - 1]; carry = 0; draw(); }
   else if (/^Digit[1-9]$/.test(c)) { speed = speedKeys[c.slice(5)]; carry = 0; draw(); }
   else if (c === "KeyS" || c === "KeyE") {
-    if (ev.dropped) { say("This event is deleted. Press <kbd>Z</kbd> to bring it back first.", "warn"); return; }
+      if (ev.dropped) { say("This event is deleted. Press <kbd>Z</kbd> to bring it back first.", "warn"); return; }
     playing = false;
     if (c === "KeyS" && frame > ev.frame) { say(`The first frame must not be after the key frame (${rel(ev.frame)}). Move back and press <kbd>S</kbd> again.`, "warn"); return; }
     if (c === "KeyE" && frame < ev.frame) { say(`The last frame must not be before the key frame (${rel(ev.frame)}). Move forward and press <kbd>E</kbd> again.`, "warn"); return; }
@@ -357,12 +426,22 @@ window.addEventListener("resize", () => ev && drawTimeline());
 window.addEventListener("beforeunload", e => { if (dirty()) e.preventDefault(); });
 (async () => {
   const r = await api("/api/events");
-  all = r.events; fps = r.fps;
+  all = r.events; fps = r.fps; people = r.people || [r.reviewer];
   if (!all.length) { $("overall").textContent = "No events yet"; return; }
   open(all.find(e => !e.dropped && !isDone(e)) || all[0]);
   renderSpeedKeys();
   requestAnimationFrame(t => { lastTick = t; tick(t); });
 })();
+
+// Export labels: the first time a folder is chosen; afterwards the export there is replaced with the latest labels.
+$("exportBtn").addEventListener("click", async e => {
+  e.currentTarget.blur();
+  say("Exporting… If a folder window opens, choose where to save the file (look behind the browser if you do not see it).");
+  try {
+    const r = await (await fetch("/api/export", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"})).json();
+    if (r.error) say(r.error, "warn"); else if (r.message) say(r.message, "ok"); else say("Export canceled.");
+  } catch (err) { say(err.message, "warn"); }
+});
 </script>
 </body>
 </html>

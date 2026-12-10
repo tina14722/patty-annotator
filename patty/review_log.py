@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 LABELS = {"insert", "remove"}
 ACTIONS = {"event", "complete", "reopen", "undo"}
 # Refining a saved event. These work on finished segments and never change their status.
-EVENT_EDITS = {"span", "drop", "restore"}
+EVENT_EDITS = {"span", "drop", "restore", "note"}
+MAX_NOTE = 500
 
 
 class ReviewError(ValueError):
@@ -38,9 +39,13 @@ def read(path):
 def replay(entries):
     """Folds the log into per-segment state: status and events."""
     undone = {e["target"] for e in entries if e["action"] == "undo"}
-    spans, dropped = {}, set()
+    spans, dropped, notes, edited = {}, set(), {}, {}
     for e in entries:
-        if e["action"] == "span":
+        if e["action"] in EVENT_EDITS:
+            edited[e["target"]] = e.get("reviewer", "")
+        if e["action"] == "note":
+            notes[e["target"]] = e.get("note", "")
+        elif e["action"] == "span":
             spans[e["target"]] = (e["first"], e["last"])
         elif e["action"] == "drop":
             dropped.add(e["target"])
@@ -56,7 +61,8 @@ def replay(entries):
             "events": [], "dropped": []})
         action = e["action"]
         if action == "event":
-            event = {"id": e["id"], "frame": e["frame"], "label": e["label"], "note": e.get("note", "")}
+            event = {"id": e["id"], "frame": e["frame"], "label": e["label"], "note": notes.get(e["id"], e.get("note", "")),
+                     "by": e.get("reviewer", ""), "edited_by": edited.get(e["id"], "")}
             if e["id"] in spans:
                 event["first"], event["last"] = spans[e["id"]]
             s["dropped" if e["id"] in dropped else "events"].append(event)
@@ -135,8 +141,9 @@ class Log:
                               "first": first, "last": last})
             return entry
 
-    def edit_event(self, seg, action, target, first=None, last=None):
-        """Sets the first and last frame (both included) of a saved event, or drops or restores it."""
+    def edit_event(self, seg, action, target, first=None, last=None, note=None):
+        """Sets the first and last frame (both included) of a saved event, replaces its note, or drops or
+        restores it."""
         if action not in EVENT_EDITS:
             raise ReviewError(f"Unknown action: {action}")
         with self.lock:
@@ -155,5 +162,10 @@ class Log:
                 if not first <= event["frame"] <= last:
                     raise ReviewError("The key frame must be between the first and the last frame.")
                 entry["first"], entry["last"] = first, last
+            if action == "note":
+                note = " ".join(str(note or "").split())
+                if len(note) > MAX_NOTE:
+                    raise ReviewError(f"Keep the note under {MAX_NOTE} characters.")
+                entry["note"] = note
             self._append(entry)
             return entry

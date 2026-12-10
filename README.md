@@ -51,11 +51,11 @@ The app opens a page in your web browser. That page is the app. There is no sepa
 The home page shows five numbered steps. Each turns green when it is done.
 
 1. **Your name.** Type your name and click **Save**. It is stored with every label you make.
-2. **Videos and SDSC files.** Click **Open videos folder** and drag in the `.mp4` files of all your surgeries. Click **Open SDSC folder** and drag in their SDSC files (each surgery has one file ending in `ToolBoundingBoxes.csv` and one ending in `Breakdown.csv`). Keep the original file names. There can be any number of surgeries. Click **Check again**. The page lists every surgery it found. A green check mark means it is complete. A red line tells you exactly what is missing.
+2. **Videos and SDSC files.** Each surgery needs its video file(s) and two SDSC files. Click **Add videos (.mp4)**, **Add SDSC …ToolBoundingBoxes.csv**, and **Add SDSC …Breakdown.csv**, and choose the files in the window that opens. You can choose several files at once, for example all twelve videos of one surgery with ⌘A / Ctrl+A. Keep the original file names. Your files are not moved or changed; large videos are linked rather than copied when they are on the same disk. There can be any number of surgeries. The page lists every surgery it found. A green check mark means it is complete. A red line tells you exactly what is missing. (`ToolDetection.csv` is not needed.)
 
-   To add more surgeries later, drag in their files and click **Prepare videos** again. Only the new ones are prepared.
-3. **Labels from a colleague** (optional). If someone emailed you their `review_log.jsonl`, click **Open shared labels folder**, drag the file in, and click **Import**.
-4. **Prepare the videos.** Click **Prepare videos**. This turns the videos into images and can take a long time for full surgeries. A progress bar shows how far it is. Keep the app open until it says **Ready**.
+   To add more surgeries later, add their files and click **Make clips** again. Only the new ones are processed.
+3. **Continue from a label file** (optional). If someone sent you the latest label file (`review_log_export.jsonl`), save it anywhere, click **Choose label file**, and choose it. It **replaces** the labels in the app, so you continue where they stopped; your previous labels are kept as a backup file. The page shows the full path of the file, the people whose labels it holds, and where the backup is.
+4. **Make the clips to label.** Click **Make clips**. Wherever SDSC detected a cotton patty, the app cuts a short clip of the video around that moment, so you only watch those parts instead of the whole surgery. Only the clips are saved, about 1 to 2 GB per surgery. Every video is still read once, which takes several minutes per surgery, longer on slower computers. A progress bar shows how far it is. Keep the app open until it finishes.
 5. **Label.** Click **Start labeling**.
 
 ## 4. Label
@@ -67,15 +67,23 @@ For each insert or remove:
 3. Move to the first frame of the action with `←` / `→` and press `S`. Move to the last frame and press `E`. The key frame must be between them.
 4. Press `Enter` to save.
 
-When you have watched a segment to the end, press `N` twice. The next segment opens automatically. Press `N` twice even if the segment has no events.
+You can also use the mouse: the buttons under the timeline show **▲ Insert** and **▼ Remove**; after you click one they change to **Start**, **End**, **Save**, and **Cancel**. Each button does the same as its key.
+
+When you have watched a segment to the end, press `N` twice (the next segment opens automatically), or click **Mark as finished** at the top right (you stay on the segment). Do this even if the segment has no events. To change a finished segment, click **Reopen to edit** (or press `O`).
 
 All keys are listed on the right side of the page. The number keys `1`–`9` set the playback speed, and you can change what each number means at the bottom right. To check, adjust, or delete saved events, click **Review events →**. Click **← Home** to go back to the home page.
 
 Everything is saved as you go.
 
+The timeline under the video shows every event on one track: ▲ is an insert, ▼ a remove, and the shaded bar its first-to-last frames. Each event has the color of the person who made it. The list on the right says who made each event and, if someone else changed it later, who did. Anyone can change any event: every event there has **Add note** (type, then `Enter`; an empty note removes it) and **🗑 Delete** to delete a wrong one quickly. A deleted event disappears from the timeline but stays in the list, struck through, with **↩ Recover** to put it back. Every change is saved with your name.
+
+**Review events** has the same kind of buttons under its timeline: **Start**, **End**, **Save**, **Cancel**, **Add note**, **Delete** (with **Bring back**), and **New insert here** / **New remove here**.
+
 ## 5. Send your labels
 
-All your labels are in one file, `review_log.jsonl`. On the home page, click **Show my label file**, then attach that file to an email to your team. Do not post it publicly.
+Click **⤓ Export labels** (on the home page, and at the top right of the labeling pages). The first time, choose a folder, for example your Desktop. One file, `review_log_export.jsonl`, is saved there and its full path is shown. After that, each click replaces that file with the latest labels, without asking again; **Change folder…** on the home page picks another folder. It holds every label in the app, by everyone, with who made and who changed each one and the full history of changes. Send it to the next person (who loads it with **Choose label file**) or to your team. Do not post it publicly.
+
+Work one after another: the next person should start from the latest exported file. If two people label separately at the same time, loading one file replaces the other; the replaced labels are still in the backup file.
 
 ## 6. Quit
 
@@ -92,14 +100,14 @@ The app keeps everything in a folder called **Patty Annotator** in your home fol
 - Mac: `/Users/<your name>/Patty Annotator`
 - Windows: `C:\Users\<your name>\Patty Annotator`
 
-Click **Open** next to "Your work folder" on the home page to see it. Preparing the videos needs free disk space: about 13 GB for two surgeries of 2.5 to 3 hours each.
+Click **Open** next to "Your work folder" on the home page to see it. Making the clips needs free disk space: about 3.4 GB for two surgeries of 2.5 to 3 hours each.
 
 ## Problems
 
 | What you see | What to do |
 |---|---|
 | A red line in step 2 | Read it: it names the folder and the file that is missing, or the video names that do not match the SDSC file. Fix it and click **Check again**. |
-| "Failed" in step 4 | Check that the videos play normally on your computer, then click **Prepare videos** again. Already prepared files are skipped. |
+| "Failed" in step 4 | Check that the videos play normally on your computer, then click **Make clips** again. Work already done is skipped. |
 | The page does not open | Open the app again, or on a Mac click its icon in the Dock. If it is already running, this reopens the page. |
 | Keys do nothing on the labeling page | Click on the video once, or press `Esc`. |
 
