@@ -397,3 +397,31 @@ def test_deleting_a_surgery_moves_its_files_out_and_keeps_labels(tmp_path):
     assert not cfg.frames_dir("case_1", "review").exists()
     assert json.loads(cfg.segments_path.read_text()) == [{"case_id": "case_2"}]
     assert cfg.log_path.read_text() == "kept\n"
+
+
+def test_exclude_cuts_a_messy_part_out_of_training(tmp_path):
+    from patty.build import split_excluded
+    log = review_log.Log(tmp_path / "log.jsonl", "me")
+    seg = {"video": "c_000000_000300", "case_id": "c", "start": 0, "end": 300, "source_type": "sdsc_candidate", "phase": ""}
+    with pytest.raises(review_log.ReviewError):
+        log.apply(seg, "event", "M", "exclude", 100)          # needs first and last
+    log.apply(seg, "event", "I", "insert", 50, first=45, last=55)
+    log.apply(seg, "event", "R", "remove", 125, first=120, last=130)   # inside the excluded part
+    log.apply(seg, "event", "M", "exclude", 999, first=100, last=199)  # frame becomes the first frame
+    s = log.state()[seg["video"]]
+    ex = [e for e in s["events"] if e["label"] == "exclude"][0]
+    assert ex["frame"] == 100
+    # The span of an exclude record can move freely: it has no key frame.
+    log.edit_event(seg, "span", ex["id"], first=110, last=209)
+    s = log.state()[seg["video"]]
+    assert [e["frame"] for e in s["events"] if e["label"] == "exclude"] == [110]
+    pieces, cut = split_excluded(s, 15)
+    assert [(p["video"], p["start"], p["end"]) for p in pieces] == [
+        ("c_000000_000300_part1", 0, 110), ("c_000000_000300_part2", 210, 300)]
+    assert [e["label"] for e in pieces[0]["events"]] == ["insert"] and pieces[1]["events"] == []
+    assert cut == [("c_000000_000300", "c", 110, 210)]
+    # A segment without exclusions is unchanged; short leftovers are dropped.
+    plain = {**s, "events": [e for e in s["events"] if e["label"] != "exclude"]}
+    assert split_excluded(plain, 15)[0][0]["video"] == "c_000000_000300"
+    whole = {**s, "events": [{**ex, "first": 5, "last": 290}]}
+    assert split_excluded(whole, 15)[0] == []

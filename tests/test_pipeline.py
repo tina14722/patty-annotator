@@ -65,6 +65,16 @@ def test_full_workflow(tmp_path):
     assert validate.validate(cfg) == []
     assert videos[0]["events"] == [{"frame": 75, "label": "insert", "comment": "", "first": 73, "last": 77}]
 
+    # An excluded part is cut out of the clip; the insert before it stays in the first piece.
+    app.log.apply(app.queue[1], "event", "M", "exclude", 0, first=app.queue[1]["start"] + 60,
+                  last=app.queue[1]["start"] + 89)
+    app.log.apply(app.queue[1], "complete", "N")
+    videos = build.build(cfg)
+    assert validate.validate(cfg) == []
+    names = [v["video"] for v in videos]
+    assert f"{app.queue[1]['video']}_part1" in names and app.queue[1]["video"] not in names
+    assert (cfg.output_dir / "metadata" / "excluded.csv").read_text().count("\n") == 2
+
     shared = workspace.shared_dir(cfg) / "review_log.jsonl"
     other = review_log.Log(shared, "Colleague")
     other.apply(seg, "complete", "N")

@@ -4,7 +4,10 @@ import os
 import threading
 from datetime import datetime, timezone
 
-LABELS = {"insert", "remove"}
+LABELS = {"insert", "remove", "exclude"}
+# "exclude" marks a stretch of video (first to last frame) that must not be used for training at all, e.g. a
+# messy stretch where patties are moved back and forth. It has no key frame of its own; its frame is its first.
+EXCLUDE = "exclude"
 ACTIONS = {"event", "complete", "reopen", "undo"}
 # Refining a saved event. These work on finished segments and never change their status.
 EVENT_EDITS = {"span", "drop", "restore", "note"}
@@ -65,6 +68,8 @@ def replay(entries):
                      "by": e.get("reviewer", ""), "edited_by": edited.get(e["id"], "")}
             if e["id"] in spans:
                 event["first"], event["last"] = spans[e["id"]]
+                if e["label"] == EXCLUDE:
+                    event["frame"] = event["first"]
             s["dropped" if e["id"] in dropped else "events"].append(event)
         if action == "complete":
             s["status"] = "complete"
@@ -113,11 +118,15 @@ class Log:
             if action == "event":
                 if locked:
                     raise ReviewError("This segment is finished. Press O to reopen it first.")
+                if label == EXCLUDE:
+                    if first is None or last is None:
+                        raise ReviewError("Mark the first and the last frame of the part to exclude.")
+                    frame = first
                 if frame is None or not seg["start"] <= frame < seg["end"]:
                     raise ReviewError(f"Frame {frame} is outside this segment.")
                 entry["frame"] = frame
                 if label not in LABELS:
-                    raise ReviewError(f"Label must be insert or remove: {label}")
+                    raise ReviewError(f"Label must be insert, remove or exclude: {label}")
                 entry["label"] = label
                 if first is not None or last is not None:
                     _check_span(seg, first, last)
@@ -159,7 +168,7 @@ class Log:
                      "phase": seg.get("phase", ""), "action": action, "target": target}
             if action == "span":
                 _check_span(seg, first, last)
-                if not first <= event["frame"] <= last:
+                if event["label"] != EXCLUDE and not first <= event["frame"] <= last:
                     raise ReviewError("The key frame must be between the first and the last frame.")
                 entry["first"], entry["last"] = first, last
             if action == "note":

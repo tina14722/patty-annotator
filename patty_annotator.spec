@@ -16,7 +16,7 @@ if sys.platform == "darwin":
         name=f"{NAME}.app",
         bundle_identifier="io.github.tina14722.patty-annotator",
         info_plist={
-            "CFBundleShortVersionString": "1.1.3",
+            "CFBundleShortVersionString": "1.2.0",
             "NSHighResolutionCapable": True,
         },
     )

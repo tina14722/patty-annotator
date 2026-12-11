@@ -67,7 +67,9 @@ For each insert or remove:
 3. Move to the first frame of the action with `←` / `→` and press `S`. Move to the last frame and press `E`. The key frame must be between them.
 4. Press `Enter` to save.
 
-You can also use the mouse: the buttons under the timeline show **▲ Insert** and **▼ Remove**; after you click one they change to **Start**, **End**, **Save**, and **Cancel**. Each button does the same as its key.
+**Exclude a messy part.** When patties are moved back and forth so much that a stretch of video should not be used for training at all, press `M` (or click **⊘ Exclude**) at its first frame, move to its last frame, press `E`, then `Enter`. The part is drawn as a striped grey bar. When the dataset is built, it is cut out of the clip, and any insert or remove that touches it is not used either.
+
+You can also use the mouse: the buttons under the timeline show **▲ Insert**, **▼ Remove** and **⊘ Exclude**; after you click one they change to **Start**, **End**, **Save**, and **Cancel**. Each button does the same as its key.
 
 When you have watched a segment to the end, press `N` twice (the next segment opens automatically), or click **Mark as finished** at the top right (you stay on the segment). Do this even if the segment has no events. To change a finished segment, click **Reopen to edit** (or press `O`).
 

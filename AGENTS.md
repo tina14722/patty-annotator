@@ -10,6 +10,8 @@ Surgeons place small white cotton patties into the surgical field (**insert**) a
 
 Each event has a label (`insert` or `remove`), a **key frame** (the moment of the action), and a **span**: its first and last frame, both included.
 
+A third record, `exclude`, marks a messy stretch (patties moved back and forth) that must not be used for training at all. It has only a span; its `frame` is always its first frame. When the dataset is built, excluded stretches are cut out of their segment (the rest becomes `<segment>_part1`, `_part2`, …; pieces shorter than 1 s are dropped), insert/remove events touching an excluded stretch are dropped, and the stretches are listed in `output/metadata/excluded.csv`.
+
 - **Home page** (`/`): the setup steps as buttons: name, data folders, importing labels, preparing videos, and links to the other pages.
 - **Labeling page** (`/label`): watch each video segment. For every event, mark the key frame, the first frame, and the last frame, then save. Finish the segment when it has been watched to the end.
 - **Review page** (`/refine`): go through all saved events one by one to check or adjust their spans, delete wrong events, or add missed ones.
@@ -178,6 +180,7 @@ Workflow:
 | `B` | Back to the start of the segment |
 | `D` | Show / hide SDSC boxes (yellow, with confidence) |
 | `I` / `R` | Start an insert / remove. The current frame is the key frame. |
+| `M` | Start an exclude at the current frame (its first frame); then `E` at its last frame and `Enter`. `S` moves the first frame. Button **⊘ Exclude**. |
 | `S` / `E` | Current frame is the first / last frame of the pending event |
 | `Enter` | Save the pending event (requires `S` and `E`) |
 | `Esc` | Cancel the pending event |
@@ -187,7 +190,7 @@ Workflow:
 
 Filters: All segments, Not finished, Finished, and No events (finished segments with zero events, useful to look for missed labels).
 
-Timeline colors: small dark-yellow ticks are SDSC detections. Green / red bars are insert / remove key frames, and translucent blocks are their first-to-last spans. The event being marked is drawn with a dashed key frame. The white line is the current frame.
+Timeline colors: small dark-yellow ticks are SDSC detections. Grey diagonal stripes are excluded parts. Green / red bars are insert / remove key frames, and translucent blocks are their first-to-last spans. The event being marked is drawn with a dashed key frame. The white line is the current frame.
 
 The last opened segment and frame are restored on the next visit (`output/metadata/review_progress.json`).
 
@@ -235,7 +238,7 @@ How people are shown:
 - Each event has `by` (the `reviewer` of its `event` record) and `edited_by` (the `reviewer` of its latest `span`, `note`, `drop`, or `restore` record). New records, including edits of someone else's event, are written under the current `reviewer`.
 - `/api/state`, `/api/events`, and `/api/home` return `people`: the current reviewer first, then everyone else in the log by name. Pages give each person one color in that order.
 - `/label`: one track; each event's marker and span are drawn in its maker's color. The record list shows "by …" and "edited by …" when they differ. Every event has **Add note** / **Edit note** (`POST /api/edit_event` with `action: "note"` and `note`; an empty note clears it; at most 500 characters) and **🗑 Delete** (one click; `drop`). Deleted events (`dropped` in `/api/segment`) are not drawn on the timeline but stay in the list, struck through, with **↩ Recover** (`restore`).
-- `/refine`: the list and the title show who made each event. Buttons under the timeline send the same keys: **Start** / **End** / **Save** / **Cancel** (`S` `E` `Enter` `Esc`), **Add note** / **Edit note**, **Delete** (sends `X` twice) and **Bring back** (`Z`), **New insert here** / **New remove here** (sends `I` / `R` twice). Notes are shown under the buttons and in the event list. Any event can be changed.
+- `/refine`: the list and the title show who made each event. Buttons under the timeline send the same keys: **Start** / **End** / **Save** / **Cancel** (`S` `E` `Enter` `Esc`), **Add note** / **Edit note**, **Delete** (sends `X` twice) and **Bring back** (`Z`), **New insert here** / **New remove here** (sends `I` / `R` twice). Notes are shown under the buttons and in the event list. Any event can be changed. An exclude record has no key frame (no diamond); only its first and last frame are checked.
 
 ## 12. Build the dataset
 
@@ -249,7 +252,7 @@ python3 run.py spotcheck --n 20  # needs build first
 - `output/data/patty/all.json`: one entry per finished segment. Fields are `video`, `num_frames`, `num_events`, `events`, `fps`, `width`, `height`. Each event has `frame`, `label`, `comment`, and, when its span is marked, `first` and `last`. Frame numbers inside events are segment frames.
 - `output/data/patty/class.txt`: `insert` and `remove`
 - `output/frames/<segment>/000000.jpg ...`: frames at `frame_height`
-- `output/metadata/manifest.csv`, `events.csv`, `dataset_report.json`, `dataset_report.md`. The CSVs contain original video file names. Keep them private.
+- `output/metadata/manifest.csv` (with `segment`, the labeled segment a clip comes from), `events.csv`, `excluded.csv`, `dataset_report.json`, `dataset_report.md`. The CSVs contain original video file names. Keep them private.
 
 If a case has a finished `whole_case` segment, it replaces that case's other segments in the export. `build` then checks the output and prints any problems. `spotcheck` compares random dataset frames with frames decoded directly from the source video. A correlation of at least 0.95 counts as a pass.
 

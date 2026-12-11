@@ -24,7 +24,9 @@ def build_report(cfg):
             "insert": sum(e["label"] == "insert" for e in events),
             "remove": sum(e["label"] == "remove" for e in events),
             "background_segments": sum(s["source_type"] == "random_background" for s in done),
-            "no_event_segments": sum(not s["events"] for s in done),
+            "no_event_segments": sum(not any(e["label"] != "exclude" for e in s["events"]) for s in done),
+            "excluded_seconds": round(sum(e["last"] - e["first"] + 1 for e in events if e["label"] == "exclude")
+                                      / cfg.fps, 1),
             "not_finished": statuses.count("pending") + statuses.count("in_progress"),
             "whole_case_recall": _recall(cfg, case, done),
         })
@@ -51,9 +53,9 @@ def _recall(cfg, case, done):
 
 
 def _markdown(rows):
-    head = ["Case", "Queued segments", "Exported", "Minutes", "Insert", "Remove", "Background", "No events", "Not finished"]
+    head = ["Case", "Queued segments", "Exported", "Minutes", "Insert", "Remove", "Background", "No events", "Excluded s", "Not finished"]
     keys = ["case_id", "segments_in_queue", "segments_exported", "exported_minutes", "insert", "remove",
-            "background_segments", "no_event_segments", "not_finished"]
+            "background_segments", "no_event_segments", "excluded_seconds", "not_finished"]
     lines = ["# Dataset report", "", "| " + " | ".join(head) + " |", "|" + " --- |" * len(head)]
     for r in rows:
         lines.append("| " + " | ".join(str(r[k]) for k in keys) + " |")

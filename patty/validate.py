@@ -45,7 +45,8 @@ def validate(cfg):
                 problems.append(f"{name}: unknown label {e['label']}")
             elif not 0 <= e["frame"] < v["num_frames"]:
                 problems.append(f"{name}: event frame out of range {e['frame']}")
-        if state.get(name, {}).get("status") != "complete":
+        parent = name.rsplit("_part", 1)[0] if name not in state else name
+        if state.get(parent, {}).get("status") != "complete":
             problems.append(f"{name}: exported but not finished")
     extra = {p.name for p in (cfg.output_dir / "frames").iterdir() if p.is_dir()} - seen
     if extra:

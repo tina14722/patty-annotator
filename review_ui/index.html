@@ -5,7 +5,7 @@
 <title>Cotton Patty Review</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-:root{--bg:#141517;--panel:#1d1f22;--line:#33373c;--text:#e8e9eb;--dim:#a2a7ad;--accent:#4aa3ff;--insert:#3ecf8e;--remove:#ff7a66;--warn:#ffc857}
+:root{--bg:#141517;--panel:#1d1f22;--line:#33373c;--text:#e8e9eb;--dim:#a2a7ad;--accent:#4aa3ff;--insert:#3ecf8e;--remove:#ff7a66;--exclude:#b0b4ba;--warn:#ffc857}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--text);font:14px/1.45 -apple-system,sans-serif;display:grid;grid-template-columns:270px 1fr 290px;height:100vh;overflow:hidden}
@@ -61,6 +61,7 @@ button.del:hover{background:var(--remove);color:#1a0e0c;border-color:var(--remov
 #actions button kbd{background:transparent;color:inherit;border-color:currentColor}
 #actions .insert-btn{border-color:#28583f;color:var(--insert)}
 #actions .remove-btn{border-color:#5a3a35;color:var(--remove)}
+#actions .exclude-btn{border-color:#4a4e54;color:var(--exclude)}
 #actions .set{border-color:var(--accent);background:#1b2c3d}
 #actions .save{background:var(--accent);border-color:var(--accent);color:#06121f;font-weight:600}
 #actions .save:disabled{background:#2a2d31;border-color:var(--line);color:var(--dim);font-weight:400;cursor:default}
@@ -74,6 +75,7 @@ button.del:hover{background:var(--remove);color:#1a0e0c;border-color:var(--remov
 .ev:hover{background:#2a2d31}
 .insert{color:var(--insert)}
 .remove{color:var(--remove)}
+.exclude{color:var(--exclude)}
 .muted{color:var(--dim)}
 table{width:100%;border-collapse:collapse}
 td{padding:3px 0;vertical-align:top}
@@ -100,7 +102,7 @@ td:first-child{width:84px}
 <main>
   <div id="head"><div id="title"></div><div id="info"></div></div>
   <div id="stage"><canvas id="view" width="960" height="540"></canvas></div>
-  <canvas id="timeline" height="38" title="▲ insert, ▼ remove, colored by who made it."></canvas>
+  <canvas id="timeline" height="38" title="▲ insert, ▼ remove, striped grey bar: excluded from training. Colored by who made it."></canvas>
   <div id="actions"></div>
   <div id="status" role="status" aria-live="polite">
     <div id="msg"></div>
@@ -117,6 +119,7 @@ td:first-child{width:84px}
     <tr><td><kbd>R</kbd></td><td>Remove: this frame is the key frame</td></tr>
     <tr><td><kbd>S</kbd></td><td>First frame (after I or R, not after the key frame)</td></tr>
     <tr><td><kbd>E</kbd></td><td>Last frame (after I or R, not before the key frame)</td></tr>
+    <tr><td><kbd>M</kbd></td><td>Exclude a messy part from training: M at its first frame, then E at its last frame</td></tr>
     <tr><td><kbd>Enter</kbd></td><td>Save (needs S and E)</td></tr>
     <tr><td><kbd>Esc</kbd></td><td>Cancel</td></tr>
     <tr><td><kbd>U</kbd></td><td>Undo last record</td></tr>
@@ -161,7 +164,7 @@ function renderSpeedKeys() {
   box.append(reset);
 }
 const SPEEDS = [0.25, 0.5, 1, 2, 3, 5, 8, 10];
-const LABEL = {insert: "Insert", remove: "Remove"};
+const LABEL = {insert: "Insert", remove: "Remove", exclude: "Exclude"};
 const STATUS = {pending: "To do", in_progress: "In progress", complete: "Finished"};
 const SOURCE = {sdsc_candidate: "Candidate", random_background: "Background", whole_case: "Whole case"};
 let S = null, seg = null, frame = 0, playing = false, speed = 1, showBoxes = true;
@@ -225,6 +228,17 @@ function mark(x, y, label, color) {
   else { tctx.moveTo(x, y + ROW - 5); tctx.lineTo(x - 6, y + 3); tctx.lineTo(x + 6, y + 3); }
   tctx.closePath(); tctx.fill();
 }
+// An excluded part: grey diagonal stripes over the whole track, outlined in the color of who marked it.
+function excludeBar(x0, x1, color) {
+  const w = Math.max(3, x1 - x0 + 1);
+  tctx.save();
+  tctx.beginPath(); tctx.rect(x0, TOP + 1, w, ROW - 2); tctx.clip();
+  tctx.fillStyle = "rgba(176,180,186,.18)"; tctx.fillRect(x0, TOP + 1, w, ROW - 2);
+  tctx.strokeStyle = "rgba(176,180,186,.55)"; tctx.lineWidth = 2;
+  for (let s = x0 - ROW; s < x0 + w; s += 7) { tctx.beginPath(); tctx.moveTo(s, TOP + ROW); tctx.lineTo(s + ROW, TOP); tctx.stroke(); }
+  tctx.restore();
+  tctx.strokeStyle = color; tctx.lineWidth = 1.5; tctx.strokeRect(x0 + .5, TOP + 1.5, w - 1, ROW - 3);
+}
 function drawTimeline() {
   renderActions();
   const w = tl.clientWidth, h = TOP + ROW + 2, n = seg.end - seg.start;
@@ -235,12 +249,16 @@ function drawTimeline() {
   tctx.fillStyle = "#6b5e1f";
   for (const f of Object.keys(seg.boxes)) tctx.fillRect(x(+f), 2, 1.5, 8);
   tctx.fillStyle = "#25282c"; tctx.fillRect(0, TOP, w, ROW);
-  for (const e of seg.events) {
+  for (const e of seg.events.filter(e => e.label === "exclude")) excludeBar(x(e.first), x(e.last), colorOf(e.by));
+  for (const e of seg.events.filter(e => e.label !== "exclude")) {
     const c = colorOf(e.by);
     if (e.first != null) { tctx.globalAlpha = .4; tctx.fillStyle = c; tctx.fillRect(x(e.first), TOP + 2, Math.max(3, x(e.last) - x(e.first) + 1), ROW - 4); tctx.globalAlpha = 1; }
     mark(x(e.frame), TOP, e.label, c);
   }
-  if (pending) {
+  if (pending && pending.label === "exclude") {
+    const a = pending.first, b = pending.last ?? frame;
+    excludeBar(x(Math.min(a, b)), x(Math.max(a, b)), colorOf(S.reviewer));
+  } else if (pending) {
     const c = colorOf(S.reviewer), a = pending.first ?? pending.last, b = pending.last ?? pending.first;
     if (a != null) { tctx.globalAlpha = .4; tctx.fillStyle = c; tctx.fillRect(x(Math.min(a, b)), TOP + 2, Math.max(3, x(Math.max(a, b)) - x(Math.min(a, b)) + 1), ROW - 4); tctx.globalAlpha = 1; }
     tctx.setLineDash([3, 3]); tctx.strokeStyle = c; tctx.strokeRect(x(pending.frame) - 6, TOP + 2, 12, ROW - 4); tctx.setLineDash([]);
@@ -259,7 +277,14 @@ function renderActions() {
     ? '<span class="hint">This segment is finished. Click <b>Reopen to edit</b> on the right to add or change events.</span>'
     : !pending
       ? b("KeyI", "▲ Insert<kbd>I</kbd>", "insert-btn") + b("KeyR", "▼ Remove<kbd>R</kbd>", "remove-btn")
-        + '<span class="hint">Pause where the patty goes in or comes out, then click.</span>'
+        + b("KeyM", "⊘ Exclude<kbd>M</kbd>", "exclude-btn")
+        + '<span class="hint">Pause where the patty goes in or comes out, then click. Exclude: a messy part that must not be used for training.</span>'
+      : pending.label === "exclude"
+      ? b("KeyS", `Start ✓${rel(pending.first)}<kbd>S</kbd>`, "set")
+        + b("KeyE", `End${pending.last != null ? " ✓" + rel(pending.last) : ""}<kbd>E</kbd>`, pending.last != null ? "set" : "")
+        + `<button data-key="Enter" class="save" ${pending.last == null ? "disabled" : ""}>Save<kbd>Enter</kbd></button>`
+        + b("Escape", "Cancel<kbd>Esc</kbd>")
+        + `<span class="hint"><b class="exclude">Exclude</b> from frame${rel(pending.first)}. Move to the last frame of the messy part and click End. Start moves the first frame.</span>`
       : b("KeyS", `Start${pending.first != null ? " ✓" + rel(pending.first) : ""}<kbd>S</kbd>`, pending.first != null ? "set" : "")
         + b("KeyE", `End${pending.last != null ? " ✓" + rel(pending.last) : ""}<kbd>E</kbd>`, pending.last != null ? "set" : "")
         + `<button data-key="Enter" class="save" ${pending.first == null || pending.last == null ? "disabled" : ""}>Save<kbd>Enter</kbd></button>`
@@ -302,6 +327,13 @@ function tick(t) {
 }
 function showPending() {
   const t = f => f == null ? "—" : f - seg.start;
+  if (pending.label === "exclude") {
+    say(`About to record: <b class="exclude">Exclude</b> · first <b>${t(pending.first)}</b> · last <b>${t(pending.last)}</b>. `
+      + (pending.last == null ? "Move to the last frame of the messy part and press <kbd>E</kbd>." : "Press <kbd>Enter</kbd> to save.")
+      + " <kbd>Esc</kbd> cancels.", "pending");
+    drawTimeline();
+    return;
+  }
   const next = pending.first == null ? "Move to the first frame and press <kbd>S</kbd>."
     : pending.last == null ? "Move to the last frame and press <kbd>E</kbd>."
     : "Press <kbd>Enter</kbd> to save.";
@@ -447,10 +479,17 @@ document.addEventListener("keydown", e => {
   else if (/^Digit[1-9]$/.test(c)) { speed = speedKeys[c.slice(5)]; carry = 0; draw(); }
   else if (c === "KeyD") { showBoxes = !showBoxes; draw(); }
   else if (c === "KeyB") { playing = false; seek(seg.start); if (!pending) say("Back to the start. Press <kbd>Space</kbd> to play."); }
+  else if (c === "KeyM") {
+    if (seg.status === "complete") { say("This segment is finished. Press <kbd>O</kbd> to reopen it first.", "warn"); return; }
+    playing = false; confirmSave = "";
+    pending = {label: "exclude", key: "M", frame, first: frame, last: null};
+    showPending();
+  }
   else if (c === "KeyI" || c === "KeyR") {
     if (seg.status === "complete") { say("This segment is finished. Press <kbd>O</kbd> to reopen it first.", "warn"); return; }
     playing = false; confirmSave = "";
     const label = c === "KeyI" ? "insert" : "remove", key = c === "KeyI" ? "I" : "R";
+    if (pending && pending.label === "exclude") pending = null;
     if (pending && pending.first != null && frame < pending.first) { say(`The key frame must not be before the first frame (${pending.first - seg.start}).`, "warn"); return; }
     if (pending && pending.last != null && frame > pending.last) { say(`The key frame must not be after the last frame (${pending.last - seg.start}).`, "warn"); return; }
     pending = pending ? {...pending, label, key, frame} : {label, key, frame, first: null, last: null};
@@ -459,6 +498,16 @@ document.addEventListener("keydown", e => {
   else if (c === "KeyS" || c === "KeyE") {
     if (!pending) { say("Press <kbd>I</kbd> or <kbd>R</kbd> first to mark the key frame, then <kbd>S</kbd> and <kbd>E</kbd>.", "warn"); return; }
     playing = false; confirmSave = "";
+    if (pending.label === "exclude") {
+      const other = c === "KeyS" ? pending.last : pending.first;
+      if (other != null && (c === "KeyS" ? frame > other : frame < other)) {
+        say(c === "KeyS" ? "The first frame must not be after the last frame." : "The last frame must not be before the first frame.", "warn"); return;
+      }
+      pending[c === "KeyS" ? "first" : "last"] = frame;
+      pending.frame = pending.first;
+      showPending();
+      return;
+    }
     if (c === "KeyS" && frame > pending.frame) { say(`The first frame must not be after the key frame (${pending.frame - seg.start}). Move back and press <kbd>S</kbd> again.`, "warn"); return; }
     if (c === "KeyE" && frame < pending.frame) { say(`The last frame must not be before the key frame (${pending.frame - seg.start}). Move forward and press <kbd>E</kbd> again.`, "warn"); return; }
     pending[c === "KeyS" ? "first" : "last"] = frame;
@@ -469,11 +518,19 @@ document.addEventListener("keydown", e => {
     const p = pending;
     if (p.first == null || p.last == null) { say("Mark both ends first: <kbd>S</kbd> for the first frame, <kbd>E</kbd> for the last frame.", "warn"); return; }
     if (p.frame < p.first || p.frame > p.last) { say("The key frame must be between the first and the last frame.", "warn"); return; }
-    const notes = [], n = p.last - p.first + 1;
+    const n = p.last - p.first + 1;
+    if (p.label === "exclude") {
+      pending = null;
+      act({action: "event", key: "M", label: "exclude", frame: p.first, first: p.first, last: p.last},
+          () => say(`Saved: <b class="exclude">Exclude</b> · frames ${p.first - seg.start}–${p.last - seg.start} (${(n / S.fps).toFixed(1)} s). This part will not be used for training. Press <kbd>U</kbd> to undo.`, "ok"));
+      return;
+    }
+    const notes = [];
     if (n > 10 * S.fps) notes.push("it is longer than 10 s");
     if (n < 3) notes.push("it is shorter than 3 frames");
-    const hit = seg.events.find(o => o.first != null && o.first <= p.last && o.last >= p.first);
+    const hit = seg.events.find(o => o.label !== "exclude" && o.first != null && o.first <= p.last && o.last >= p.first);
     if (hit) notes.push(`it overlaps another ${LABEL[hit.label].toLowerCase()} event`);
+    if (seg.events.some(o => o.label === "exclude" && o.first <= p.last && o.last >= p.first)) notes.push("it touches an excluded part, so it will not be used for training");
     // Saved at once; anything unusual is pointed out in the message so it can be fixed or removed.
     pending = null; confirmSave = "";
     act({action: "event", key: p.key, label: p.label, frame: p.frame, first: p.first, last: p.last},
