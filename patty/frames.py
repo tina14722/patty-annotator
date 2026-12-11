@@ -12,7 +12,7 @@ import json
 import shutil
 import subprocess
 
-from . import media, review_log, sdsc
+from . import media, review, review_log, sdsc
 
 
 def merge(spans):
@@ -54,6 +54,9 @@ def needed_ranges(cfg, case_id):
     if cfg.log_path.exists():
         spans += [(s["start"], s["end"]) for s in review_log.replay(review_log.read(cfg.log_path)).values()
                   if s["case_id"] == case_id]
+    # Segments in other people's label files, loaded for review.
+    for other in review.load_others(cfg).values():
+        spans += [(s["start"], s["end"]) for s in other["state"].values() if s["case_id"] == case_id]
     return merge(spans)
 
 

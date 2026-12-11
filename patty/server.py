@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import frames, picker, review_log, sdsc, segments as seglib, workspace
+from . import frames, picker, review, review_log, sdsc, segments as seglib, workspace
 
 # PyInstaller unpacks bundled files under sys._MEIPASS.
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent))
@@ -47,11 +47,17 @@ class App:
     def reload(self):
         """Rereads the label log and the review queue, e.g. after labels were imported or segments rebuilt."""
         self.log = review_log.Log(self.cfg.log_path, self.cfg.reviewer)
+        # Label files of other people, loaded by a reviewer. Empty for someone who only labels.
+        self.others = review.load_others(self.cfg)
         queue = seglib.load(self.cfg) if self.cfg.segments_path.exists() else []
         # Labels can name cases whose files are not here (yet); those cannot be shown.
         here = {c["case_id"] for c in self.cfg.refresh()["cases"]
                 if (self.cfg.work_dir / "cases" / f"{c['case_id']}.json").exists()}
-        self.queue = [s for s in seglib.with_log(queue, self.log.state()) if s["case_id"] in here]
+        everyone = {}
+        for o in self.others.values():
+            everyone.update(o["state"])
+        everyone.update(self.log.state())
+        self.queue = [s for s in seglib.with_log(queue, everyone) if s["case_id"] in here]
         self.by_id = {s["video"]: s for s in self.queue}
 
     def case_boxes(self, case_id):
@@ -70,26 +76,50 @@ class App:
 
     def people(self):
         """Everyone who made or changed a record, you first; the pages give each person one color in this order."""
-        names = {e.get("reviewer") or "unnamed" for e in self.log.entries}
+        names = {e.get("reviewer") or "unnamed" for e in self.log.entries} | set(self.others)
         names.discard(self.cfg.reviewer)
         return [self.cfg.reviewer, *sorted(names)]
 
+    def view(self, video, st=None, decided=None):
+        """Everyone's events of a segment, grouped, with what the reviewer still has to decide."""
+        return review.segment_view(video, self.cfg.reviewer, self.log.state() if st is None else st, self.others,
+                                   review.decisions(self.log.entries) if decided is None else decided)
+
     def state(self):
         st = self.log.state()
-        rows = []
+        decided = review.decisions(self.log.entries)
+        rows, open_total = [], 0
         for s in self.queue:
             live = st.get(s["video"], {})
-            rows.append({**s, "status": live.get("status", "pending"), "n_events": len(live.get("events", []))})
+            row = {**s, "status": live.get("status", "pending"), "n_events": len(live.get("events", []))}
+            if self.others:
+                v = self.view(s["video"], st, decided)
+                row["unresolved"] = v["unresolved"]
+                row["n_events"] = len(v["events"])
+                row["finished_by"] = [n for n, o in self.others.items()
+                                      if o["state"].get(s["video"], {}).get("status") == "complete"]
+                open_total += v["unresolved"]
+            rows.append(row)
         return {"segments": rows, "progress": self.progress(), "fps": self.cfg.fps, "reviewer": self.cfg.reviewer,
-                "people": self.people()}
+                "people": self.people(), "reviewing": bool(self.others), "others": sorted(self.others),
+                "unresolved": open_total}
 
     def segment(self, video):
         seg = self.by_id[video]
         live = self.log.state().get(video, {})
         table = self.case_boxes(seg["case_id"])
         boxes = {f: table[f] for f in range(seg["start"], seg["end"]) if f in table}
-        return {**seg, "status": live.get("status", "pending"), "events": live.get("events", []),
-                "dropped": live.get("dropped", []), "boxes": boxes}
+        out = {**seg, "status": live.get("status", "pending"), "events": live.get("events", []),
+               "dropped": live.get("dropped", []), "boxes": boxes}
+        if self.others:
+            out["review"] = self.view(video)
+            out["others_status"] = {n: o["state"].get(video, {}).get("status", "pending") for n, o in self.others.items()}
+        return out
+
+    def decide(self, video, key, decision):
+        seg = self.by_id[video]
+        review.decide(self.log, seg, self.view(video), key, decision)
+        return self.segment(video)
 
     def events(self):
         """Every saved event of every segment, in case order, for the refine page."""
@@ -113,6 +143,10 @@ class App:
                 "prepare": dict(self.prepare_state), "adding": dict(self.add_state),
                 "people": self.people() if self.cfg.log_path.exists() else [],
                 "imported": workspace.last_import(self.cfg), "exported": workspace.last_export(self.cfg),
+                "others": [{"name": n, "source": o["source"], "records": o["records"], "time": o["time"]}
+                           for n, o in self.others.items()],
+                "unresolved": self.state()["unresolved"] if self.others else 0,
+                "final_exported": self._final_info(),
                 "export_name": workspace.export_name(), "can_quit": self.on_quit is not None}
 
     def set_reviewer(self, name):
@@ -125,6 +159,7 @@ class App:
         tmp.write_text(json.dumps(raw, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         tmp.replace(self.cfg.path)
         self.cfg.reviewer = self.log.reviewer = name
+        self.others = review.load_others(self.cfg)
 
     def folder(self, kind, case_id=None):
         if kind == "videos":
@@ -177,16 +212,64 @@ class App:
         if not self.dialog.acquire(blocking=False):
             raise ValueError("A file dialog is already open. Look for it behind the browser window.")
         try:
-            path = picker.choose("labels")[0]
+            paths = picker.choose("labels")
         except picker.Cancelled:
             return ""
         finally:
             self.dialog.release()
-        if not path.name.lower().endswith(".jsonl"):
-            raise ValueError(f"{path.name} is not a label file. Choose the review_log.jsonl you received.")
-        message = workspace.import_labels(self.cfg, path)
+        return self.import_files(paths)
+
+    def import_files(self, paths):
+        """Loads label files. A file with your own name continues your labels (it replaces them, with a backup);
+        a file of anyone else is added next to yours for review, replacing that person's earlier file."""
+        if self.cfg.reviewer in ("", DEFAULT_REVIEWER):
+            raise ValueError("Enter your name in step 1 first, so your own labels can be told apart from the others.")
+        for path in paths:
+            if not path.name.lower().endswith(".jsonl"):
+                raise ValueError(f"{path.name} is not a label file. Choose the .jsonl files you received.")
+        checked = [(path, workspace._read_valid(path)) for path in paths]
+        names = [review.owner(entries) for _, entries in checked]
+        dup = {n for n in names if names.count(n) > 1}
+        if dup:
+            raise ValueError(f"Several of these files are labels of {', '.join(sorted(dup))}. Choose one file per person.")
+        messages, added = [], []
+        for (path, entries), name in zip(checked, names):
+            if name == self.cfg.reviewer:
+                messages.append(workspace.import_labels(self.cfg, path))
+            else:
+                added.append(review.add_file(self.cfg, entries, path))
         self.reload()
-        return message
+        if added:
+            messages.append(f"Loaded the labels of {', '.join(added)} for review.")
+        return " ".join(messages)
+
+    def remove_person(self, name):
+        review.remove_person(self.cfg, name)
+        self.reload()
+        return f"Removed the labels of {name} from this app. Your decisions are kept."
+
+    def _final_info(self):
+        path = self.cfg.log_path.parent / "final_exported_to.json"
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    def export_final(self, choose=False):
+        """Writes final_labels.json, the reviewed labels of everyone, to the export folder."""
+        folder = None if choose else workspace.export_folder(self.cfg)
+        if folder is None:
+            if not self.dialog.acquire(blocking=False):
+                raise ValueError("A dialog is already open. Look for it behind the browser window.")
+            try:
+                folder = picker.choose_folder("Choose the folder to save the final labels in")
+            except picker.Cancelled:
+                return ""
+            finally:
+                self.dialog.release()
+        info = review.export_final(self.cfg, folder, self.cfg.reviewer, self.log.entries, self.others)
+        info["time"] = review.datetime.now().isoformat(timespec="seconds")
+        (self.cfg.log_path.parent / "final_exported_to.json").write_text(json.dumps(info), encoding="utf-8")
+        few = (f" Note: {info['few']} segment{'s were' if info['few'] != 1 else ' was'} finished by fewer than two "
+               "labelers.") if info["few"] else ""
+        return f"Exported the final labels ({info['events']} events in {info['segments']} segments) to {info['path']}.{few}"
 
     def export_chosen(self, choose=False):
         """Copies the label file to the export folder, replacing the previous export.
@@ -328,7 +411,8 @@ def make_handler(app):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             url = urlparse(self.path)
             if url.path in ("/api/reviewer", "/api/open", "/api/add", "/api/import", "/api/export",
-                            "/api/prepare", "/api/quit", "/api/remove_case"):
+                            "/api/prepare", "/api/quit", "/api/remove_case",
+                            "/api/remove_person", "/api/export_final"):
                 self._home_action(url.path, body)
                 return
             if body.get("video") not in app.by_id:
@@ -349,6 +433,13 @@ def make_handler(app):
                     self._json({"error": str(err)}, 400)
                     return
                 self._json({"segment": app.segment(body["video"]), "state": app.state()})
+            elif url.path == "/api/decide":
+                try:
+                    seg = app.decide(body["video"], body.get("key", ""), body.get("decision", ""))
+                except review_log.ReviewError as err:
+                    self._json({"error": str(err)}, 400)
+                    return
+                self._json({"segment": seg, "state": app.state()})
             elif url.path == "/api/edit_event":
                 try:
                     app.log.edit_event(app.by_id[body["video"]], body.get("action"), body.get("target"),
@@ -381,6 +472,10 @@ def make_handler(app):
                     app.start_prepare()
                 elif path == "/api/remove_case":
                     message = app.remove_case(body.get("case", ""))
+                elif path == "/api/remove_person":
+                    message = app.remove_person(body.get("name", ""))
+                elif path == "/api/export_final":
+                    message = app.export_final(bool(body.get("choose")))
                 elif path == "/api/quit":
                     if app.on_quit is None:
                         raise ValueError("Stop the server with Ctrl+C in the terminal.")

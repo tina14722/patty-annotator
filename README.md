@@ -54,7 +54,7 @@ The home page shows five numbered steps. Each turns green when it is done.
 2. **Videos and SDSC files.** Each surgery needs its video file(s) and its SDSC `…ToolBoundingBoxes.csv`. The SDSC `…Breakdown.csv` is optional: without it the clips have no phase names, and the clips without cotton are picked from the whole video instead of from every phase. Click **Add videos (.mp4)**, **Add SDSC …ToolBoundingBoxes.csv**, and, if you have it, **Add SDSC …Breakdown.csv (optional)**, and choose the files in the window that opens. You can choose several files at once, for example all twelve videos of one surgery with ⌘A / Ctrl+A. Keep the original file names. Your files are not moved or changed; large videos are linked rather than copied when they are on the same disk. There can be any number of surgeries. The page lists every surgery it found. A green check mark means it is complete. A red line tells you exactly what is missing. **🗑 Delete** next to a surgery takes it out of the app: its videos and SDSC files are moved to the `removed` folder in `Patty Annotator`, its clips are deleted, and its labels are kept. (`ToolDetection.csv` is not needed.)
 
    To add more surgeries later, add their files and click **Make clips** again. Only the new ones are processed.
-3. **Continue from a label file** (optional). If someone sent you the latest label file (`review_log_export.jsonl`), save it anywhere, click **Choose label file**, and choose it. It **replaces** the labels in the app, so you continue where they stopped; your previous labels are kept as a backup file. The page shows the full path of the file, the people whose labels it holds, and where the backup is.
+3. **Load label files** (reviewers only). Labelers skip this step. A reviewer clicks **Choose label files** and chooses the exported files of all labelers at once. See "Review" below. (A file with your own name, for example from your other computer, replaces your own labels instead; your previous labels are kept as a backup file.)
 4. **Make the clips to label.** Click **Make clips**. Wherever SDSC detected a cotton patty, the app cuts a short clip of the video around that moment, so you only watch those parts instead of the whole surgery. Only the clips are saved, about 1 to 2 GB per surgery. Every video is still read once, which takes several minutes per surgery, longer on slower computers. A progress bar shows how far it is. Keep the app open until it finishes.
 5. **Label.** Click **Start labeling**.
 
@@ -83,9 +83,19 @@ The timeline under the video shows every event on one track: ▲ is an insert, �
 
 ## 5. Send your labels
 
-Click **⤓ Export labels** (on the home page, and at the top right of the labeling pages). The first time, choose a folder, for example your Desktop. One file, `review_log_export.jsonl`, is saved there and its full path is shown. After that, each click replaces that file with the latest labels, without asking again; **Change folder…** on the home page picks another folder. It holds every label in the app, by everyone, with who made and who changed each one and the full history of changes. Send it to the next person (who loads it with **Choose label file**) or to your team. Do not post it publicly.
+Click **⤓ Export labels** (on the home page, and at the top right of the labeling pages). The first time, choose a folder, for example your Desktop. One file, `review_log_export.jsonl`, is saved there and its full path is shown. After that, each click replaces that file with the latest labels, without asking again; **Change folder…** on the home page picks another folder. It holds every label in the app, by everyone, with who made and who changed each one and the full history of changes. Send it to the reviewer (who loads it with **Choose label files**). Do not post it publicly.
 
-Work one after another: the next person should start from the latest exported file. If two people label separately at the same time, loading one file replaces the other; the replaced labels are still in the backup file.
+Labelers work at the same time, each on their own computer. Each one exports their file and sends it to the reviewer.
+
+## Review (for the reviewer)
+
+Every video is labeled by at least two people; a third person reviews.
+
+1. Load all labelers' files in step 3 of the home page. Each person's labels appear on their own track on the label page, under yours, with their name. Labelers who loaded no files see only their own labels.
+2. On the right, **Other people's labels** groups the events: events of different people that overlap (any label) form one group. Click **Keep** on the one to keep; the others in the group are rejected. An event that nobody else marked still needs **Keep** or **Reject**. **Undo** removes a decision.
+3. Events you add yourself (to fix a missed one) are always kept. If one overlaps a kept event, keep only one.
+4. The box at the top left says how many groups still need a decision; **Next to resolve** opens the next one. The list on the left marks those segments with ⚠. The right side also warns when fewer than two people finished a segment.
+5. When nothing is left, click **⤓ Export final labels** (label page or home page). It saves `final_labels.json`: the final events of every segment, and the full history of everyone's labels and your decisions. It cannot be exported while a group is undecided; the message says how many are left.
 
 ## 6. Quit
 

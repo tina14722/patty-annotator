@@ -77,6 +77,27 @@ button.del:hover{background:var(--remove);color:#1a0e0c;border-color:var(--remov
 .remove{color:var(--remove)}
 .exclude{color:var(--exclude)}
 .muted{color:var(--dim)}
+/* Review of other people's labels */
+#reviewBox h2{display:flex;justify-content:space-between;align-items:center}
+.grp{border:1px solid var(--line);border-radius:7px;padding:5px 6px;margin:0 0 7px}
+.grp.open{border-color:var(--warn)}
+.grp .prob{color:var(--warn);font-size:12.5px;margin-bottom:2px}
+.grp .okline{color:var(--insert);font-size:12.5px;margin-bottom:2px}
+.rv{display:flex;justify-content:space-between;gap:6px;padding:3px 2px;border-radius:5px;cursor:pointer}
+.rv:hover{background:#2a2d31}
+.rv.reject > span:first-child{opacity:.45;text-decoration:line-through}
+.dec{font-size:12px;white-space:nowrap}
+.dec.keep{color:var(--insert)}
+.dec.reject{color:var(--dim)}
+.dec.open{color:var(--warn)}
+button.keep{color:var(--insert);border-color:#28583f}
+button.keep:hover{background:var(--insert);color:#08160f;border-color:var(--insert)}
+#resolveBar{display:none;margin:6px 0 8px;padding:6px 8px;border-radius:6px;background:var(--bg);font-size:13px}
+#resolveBar.show{display:block}
+#resolveBar.open{color:var(--warn)}
+#resolveBar.done{color:var(--insert)}
+#resolveBar button{margin-top:4px}
+.tag .warnc{color:var(--warn)}
 table{width:100%;border-collapse:collapse}
 td{padding:3px 0;vertical-align:top}
 kbd{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:0 6px;font:12px ui-monospace,Menlo,monospace;white-space:nowrap}
@@ -91,11 +112,13 @@ td:first-child{width:84px}
 <aside id="list">
   <div id="overall">Loading…</div>
   <div id="bar"><i></i></div>
+  <div id="resolveBar"></div>
   <select id="filter" aria-label="Filter segments">
     <option value="all">All segments</option>
     <option value="todo">Not finished</option>
     <option value="complete">Finished</option>
     <option value="empty">No events (check for missed labels)</option>
+    <option value="unresolved">Needs a review decision</option>
   </select>
   <div id="segs"></div>
 </aside>
@@ -109,10 +132,11 @@ td:first-child{width:84px}
   </div>
 </main>
 <aside id="side">
-  <p class="nav"><a href="/">← Home</a> · <a href="/refine">Review events →</a> <button id="exportBtn" title="Save all labels to your export folder">⤓ Export labels</button></p>
+  <p class="nav"><a href="/">← Home</a> · <a href="/refine">Review events →</a> <button id="exportBtn" title="Save all labels to your export folder">⤓ Export labels</button> <button id="finalBtn" hidden title="Save the reviewed labels of everyone as final_labels.json">⤓ Export final labels</button></p>
   <h2>Records in this segment</h2>
   <div id="segbar"></div>
   <div id="events"></div>
+  <div id="reviewBox" hidden><h2>Other people's labels</h2><div id="peopleState" class="muted"></div><div id="groups"></div></div>
   <h2>Labeling</h2>
   <table>
     <tr><td><kbd>I</kbd></td><td>Insert: this frame is the key frame</td></tr>
@@ -229,8 +253,8 @@ function mark(x, y, label, color) {
   tctx.closePath(); tctx.fill();
 }
 // An excluded part: grey diagonal stripes over the whole track, outlined in the color of who marked it.
-function excludeBar(x0, x1, color) {
-  const w = Math.max(3, x1 - x0 + 1);
+function excludeBar(x0, x1, color, top = TOP) {
+  const TOP = top, w = Math.max(3, x1 - x0 + 1);
   tctx.save();
   tctx.beginPath(); tctx.rect(x0, TOP + 1, w, ROW - 2); tctx.clip();
   tctx.fillStyle = "rgba(176,180,186,.18)"; tctx.fillRect(x0, TOP + 1, w, ROW - 2);
@@ -239,9 +263,40 @@ function excludeBar(x0, x1, color) {
   tctx.restore();
   tctx.strokeStyle = color; tctx.lineWidth = 1.5; tctx.strokeRect(x0 + .5, TOP + 1.5, w - 1, ROW - 3);
 }
+// When reviewing, every other person gets a track below yours. Kept events are drawn solid with a white edge,
+// rejected ones faint, and ones still waiting for a decision with a dashed yellow edge.
+function trackNames() { return seg.review ? [S.reviewer, ...S.others] : [S.reviewer]; }
+function drawOthers(x) {
+  if (!seg.review) return;
+  S.others.forEach((name, i) => {
+    const y = TOP + (i + 1) * ROW, c = colorOf(name);
+    tctx.fillStyle = i % 2 ? "#25282c" : "#212428"; tctx.fillRect(0, y, tl.width, ROW);
+    for (const e of seg.review.events.filter(e => e.person === name)) {
+      tctx.globalAlpha = e.decision === "reject" ? .18 : 1;
+      if (e.label === "exclude") excludeBar(x(e.first), x(e.last), c, y);
+      else {
+        if (e.first != null) { tctx.globalAlpha *= .45; tctx.fillStyle = c; tctx.fillRect(x(e.first), y + 2, Math.max(3, x(e.last) - x(e.first) + 1), ROW - 4); tctx.globalAlpha = e.decision === "reject" ? .18 : 1; }
+        mark(x(e.frame), y, e.label, c);
+      }
+      tctx.globalAlpha = 1;
+      const a = x(e.first ?? e.frame) - 1, b = x(e.last ?? e.frame) + 1;
+      if (e.decision == null) { tctx.setLineDash([4, 3]); tctx.strokeStyle = "#ffc857"; tctx.lineWidth = 1.5; tctx.strokeRect(a - 6, y + 1, b - a + 12, ROW - 2); tctx.setLineDash([]); }
+      else if (e.decision === "keep") { tctx.strokeStyle = "#ffffff"; tctx.lineWidth = 1.5; tctx.strokeRect(a - 6, y + 1, b - a + 12, ROW - 2); }
+    }
+  });
+}
+function drawNames() {
+  if (!seg.review) return;
+  tctx.font = "11px -apple-system,sans-serif"; tctx.textBaseline = "middle";
+  trackNames().forEach((name, i) => {
+    const t = i ? name : `${name} (you)`, w = tctx.measureText(t).width + 8;
+    tctx.fillStyle = "rgba(20,21,23,.8)"; tctx.fillRect(2, TOP + i * ROW + 3, w, 14);
+    tctx.fillStyle = colorOf(name); tctx.fillText(t, 6, TOP + i * ROW + 10);
+  });
+}
 function drawTimeline() {
   renderActions();
-  const w = tl.clientWidth, h = TOP + ROW + 2, n = seg.end - seg.start;
+  const w = tl.clientWidth, h = TOP + ROW * trackNames().length + 2, n = seg.end - seg.start;
   if (tl.width !== w) tl.width = w;
   if (tl.height !== h) { tl.height = h; tl.style.height = `${h}px`; }
   const x = f => 4 + (f - seg.start) / Math.max(1, n - 1) * (w - 8);
@@ -263,6 +318,8 @@ function drawTimeline() {
     if (a != null) { tctx.globalAlpha = .4; tctx.fillStyle = c; tctx.fillRect(x(Math.min(a, b)), TOP + 2, Math.max(3, x(Math.max(a, b)) - x(Math.min(a, b)) + 1), ROW - 4); tctx.globalAlpha = 1; }
     tctx.setLineDash([3, 3]); tctx.strokeStyle = c; tctx.strokeRect(x(pending.frame) - 6, TOP + 2, 12, ROW - 4); tctx.setLineDash([]);
   }
+  drawOthers(x);
+  drawNames();
   tctx.fillStyle = "#ffffff"; tctx.fillRect(x(frame) - 1, 0, 2, h);
 }
 // Buttons under the timeline do the same as the keys: Insert / Remove first, then Start / End / Save / Cancel.
@@ -365,6 +422,7 @@ function reopenSegment() {
 }
 function renderEvents() {
   renderSegBar();
+  renderReview();
   const who = e => `<small class="muted">by ${esc(e.by || "?")}${e.edited_by && e.edited_by !== e.by ? `, edited by ${esc(e.edited_by)}` : ""}</small>`;
   // Deleted events stay in the list, struck through, with Recover; they are not drawn on the timeline.
   const rows = [...seg.events, ...(seg.dropped || []).map(e => ({...e, gone: true}))].map(e => ({f: e.first ?? e.frame, note: e.note, id: e.id, gone: e.gone,
@@ -392,7 +450,70 @@ function renderEvents() {
     box.append(d);
   }
 }
+function renderResolveBar() {
+  const bar = $("resolveBar");
+  $("finalBtn").hidden = !S.reviewing;
+  bar.className = S.reviewing ? `show ${S.unresolved ? "open" : "done"}` : "";
+  if (!S.reviewing) return;
+  bar.innerHTML = S.unresolved
+    ? `⚠ <b>${S.unresolved}</b> event group${S.unresolved === 1 ? "" : "s"} still need${S.unresolved === 1 ? "s" : ""} your decision before the final labels can be exported.<br><button class="evbtn" id="nextOpen">Next to resolve →</button>`
+    : "✔ Every event has a decision. You can export the final labels.";
+  $("nextOpen")?.addEventListener("click", e => { e.currentTarget.blur(); nextOpen(); });
+}
+function nextOpen() {
+  const i = S.segments.findIndex(s => s.video === seg?.video);
+  const rest = [...S.segments.slice(i + 1), ...S.segments.slice(0, i + 1)];
+  const next = rest.find(s => s.unresolved);
+  if (!next) { say("Nothing left to resolve.", "ok"); return; }
+  if (next.video === seg.video) { say("The rest is in this segment: see “Other people's labels” on the right.", "warn"); return; }
+  open(next.video);
+}
+function renderReview() {
+  const box = $("reviewBox");
+  box.hidden = !seg.review;
+  if (!seg.review) return;
+  const st = {pending: "not started", in_progress: "in progress", complete: "finished"};
+  $("peopleState").innerHTML = S.others.map(n => `<span class="who" style="background:${colorOf(n)}"></span>${esc(n)}: ${st[seg.others_status[n]] || "not started"}`).join(" · ")
+    + (S.others.filter(n => seg.others_status[n] === "complete").length < 2 ? ' · <span style="color:var(--warn)">fewer than two people finished this segment</span>' : "");
+  const groups = $("groups");
+  groups.replaceChildren();
+  const byKey = Object.fromEntries(seg.review.events.map(e => [e.key, e]));
+  const rel = f => f - seg.start;
+  if (!seg.review.groups.length) { groups.innerHTML = '<div class="muted">Nobody marked an event in this segment.</div>'; return; }
+  for (const g of seg.review.groups) {
+    const d = document.createElement("div");
+    d.className = "grp" + (g.problem ? " open" : "");
+    d.innerHTML = (g.problem ? `<div class="prob">⚠ ${esc(g.problem)}</div>` : `<div class="okline">✔ Decided</div>`)
+      + g.keys.map(k => {
+        const e = byKey[k], dec = e.mine ? "keep" : e.decision;
+        const label = e.mine ? '<span class="dec keep">yours · kept</span>'
+          : `<span class="dec ${dec || "open"}">${dec === "keep" ? "✔ kept" : dec === "reject" ? "rejected" : "to decide"}</span>`;
+        const btns = e.mine ? "" : (dec !== "keep" ? `<button class="evbtn keep" data-dec="keep" data-key="${esc(k)}">Keep</button>` : "")
+          + (dec !== "reject" ? `<button class="evbtn del" data-dec="reject" data-key="${esc(k)}">Reject</button>` : "")
+          + (dec ? `<button class="evbtn" data-dec="clear" data-key="${esc(k)}" title="Remove your decision">Undo</button>` : "");
+        return `<div class="rv ${dec === "reject" ? "reject" : ""}" data-f="${e.first ?? e.frame}"><span><span class="who" style="background:${colorOf(e.person)}"></span>${esc(e.person)} · <span class="${e.label}">${LABEL[e.label]}</span> <small class="muted">${e.first != null ? `${rel(e.first)}–${rel(e.last)}` : rel(e.frame)}</small>${e.note ? `<div class="evnote">“${esc(e.note)}”</div>` : ""}</span><span style="text-align:right">${label}<br>${btns}</span></div>`;
+      }).join("");
+    d.onclick = ev => {
+      const b = ev.target.closest("button[data-dec]");
+      if (b) { ev.stopPropagation(); b.blur(); decide(b.dataset.key, b.dataset.dec); return; }
+      const r = ev.target.closest(".rv");
+      if (r) { playing = false; seek(+r.dataset.f); }
+    };
+    groups.append(d);
+  }
+}
+async function decide(key, decision) {
+  try {
+    const r = await api("/api/decide", {video: seg.video, key, decision});
+    seg = r.segment; S = r.state;
+    renderEvents(); renderList(); drawTimeline();
+    const left = seg.review.unresolved;
+    say(decision === "keep" ? `Kept. Overlapping events of other people were rejected.${left ? ` ${left} group${left === 1 ? "" : "s"} left in this segment.` : " This segment is resolved."}`
+      : decision === "reject" ? `Rejected.${left ? ` ${left} group${left === 1 ? "" : "s"} left in this segment.` : " This segment is resolved."}` : "Decision removed.", "ok");
+  } catch (err) { say(err.message, "warn"); }
+}
 function renderList() {
+  renderResolveBar();
   const done = S.segments.filter(s => s.status === "complete").length;
   $("overall").textContent = `Finished ${done} / ${S.segments.length}`;
   $("bar").firstElementChild.style.width = `${done / S.segments.length * 100}%`;
@@ -400,10 +521,10 @@ function renderList() {
   const box = $("segs");
   box.replaceChildren();
   for (const s of S.segments) {
-    if (f === "empty" ? s.n_events !== 0 : f === "todo" ? s.status === "complete" : f !== "all" && s.status !== f) continue;
+    if (f === "unresolved" ? !s.unresolved : f === "empty" ? s.n_events !== 0 : f === "todo" ? s.status === "complete" : f !== "all" && s.status !== f) continue;
     const b = document.createElement("button");
     b.className = "seg" + (seg && s.video === seg.video ? " on" : "");
-    b.innerHTML = `<span>${s.case_id} ${clock(s.start)}<br><small>${SOURCE[s.source_type]} · ${Math.round((s.end - s.start) / S.fps)} s</small></span><span class="tag ${s.status}">${STATUS[s.status]}${s.n_events ? " · " + s.n_events : ""}</span>`;
+    b.innerHTML = `<span>${s.case_id} ${clock(s.start)}<br><small>${SOURCE[s.source_type]} · ${Math.round((s.end - s.start) / S.fps)} s</small></span><span class="tag ${s.status}">${STATUS[s.status]}${s.n_events ? " · " + s.n_events : ""}${s.unresolved ? `<br><span class="warnc">⚠ ${s.unresolved} to decide</span>` : ""}</span>`;
     b.onclick = () => { b.blur(); open(s.video); };
     box.append(b);
   }
@@ -580,6 +701,15 @@ window.addEventListener("beforeunload", () => seg && navigator.sendBeacon("/api/
 })();
 
 // Export labels: the first time a folder is chosen; afterwards the export there is replaced with the latest labels.
+$("finalBtn").addEventListener("click", async e => {
+  e.currentTarget.blur();
+  say("Exporting the final labels… If a folder window opens, choose where to save the file.");
+  try {
+    const r = await (await fetch("/api/export_final", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"})).json();
+    if (r.error) say(r.error + (S.unresolved ? ' <button class="evbtn" onclick="nextOpen()">Next to resolve →</button>' : ""), "warn");
+    else if (r.message) say(r.message, "ok"); else say("Export canceled.");
+  } catch (err) { say(err.message, "warn"); }
+});
 $("exportBtn").addEventListener("click", async e => {
   e.currentTarget.blur();
   say("Exporting… If a folder window opens, choose where to save the file (look behind the browser if you do not see it).");

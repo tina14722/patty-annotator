@@ -425,3 +425,49 @@ def test_exclude_cuts_a_messy_part_out_of_training(tmp_path):
     assert split_excluded(plain, 15)[0][0]["video"] == "c_000000_000300"
     whole = {**s, "events": [{**ex, "first": 5, "last": 290}]}
     assert split_excluded(whole, 15)[0] == []
+
+
+def test_reviewer_resolves_overlaps_before_final_export(tmp_path):
+    from patty import review, workspace
+    from patty.server import App
+    cfg = make_cfg(tmp_path)
+    workspace.setup(cfg)
+    raw = json.loads(cfg.path.read_text()); raw["reviewer"] = "Rev"; cfg.path.write_text(json.dumps(raw))
+    cfg = Config(cfg.path)
+    seg = {"video": "c_000000_000300", "case_id": "c", "start": 0, "end": 300, "source_type": "sdsc_candidate", "phase": ""}
+    files = []
+    for name, spans in (("Ann", [(40, 50, "insert"), (200, 210, "remove")]), ("Bo", [(45, 55, "insert"), (100, 120, "exclude")])):
+        log = review_log.Log(tmp_path / f"{name}.jsonl", name)
+        for a, b, label in spans:
+            log.apply(seg, "event", "K", label, a, first=a, last=b)
+        log.apply(seg, "complete", "N")
+        files.append(tmp_path / f"{name}.jsonl")
+    app = App(cfg)
+    assert "Ann, Bo" in app.import_files(files)
+    app.by_id[seg["video"]] = seg       # no frames or SDSC boxes in this test
+    app.boxes["c"] = {}
+    v = app.view(seg["video"])
+    # Ann's and Bo's inserts overlap: one group. Ann's remove and Bo's exclude stand alone but need a decision.
+    assert [g["people"] for g in v["groups"]] == [["Ann", "Bo"], ["Bo"], ["Ann"]] and v["unresolved"] == 3
+    with pytest.raises(ValueError, match="3 overlapping or undecided"):
+        review.export_final(cfg, tmp_path, "Rev", app.log.entries, app.others)
+    app.decide(seg["video"], "Bo#1", "keep")            # Bo's insert; Ann's insert is rejected with it
+    app.decide(seg["video"], "Bo#3", "keep")
+    app.decide(seg["video"], "Ann#3", "reject")
+    # The reviewer adds a missed event; their own events are always kept.
+    app.log.apply(seg, "event", "I", "insert", 250, first=248, last=252)
+    assert app.view(seg["video"])["unresolved"] == 0
+    info = review.export_final(cfg, tmp_path, "Rev", app.log.entries, app.others)
+    doc = json.loads(Path(info["path"]).read_text())
+    events = doc["segments"][0]["events"]
+    assert [(e["by"], e["label"], e["first"]) for e in events] == [("Bo", "insert", 45), ("Bo", "exclude", 100), ("Rev", "insert", 248)]
+    assert doc["segments"][0]["finished_by"] == ["Ann", "Bo"] and info["few"] == 0
+    assert set(doc["history"]["labelers"]) == {"Ann", "Bo"}
+    assert any(e["action"] == "decide" for e in doc["history"]["reviewer"])
+    # Keeping a second event of a group makes it a problem again.
+    app.decide(seg["video"], "Ann#1", "clear")
+    app.log.decide(seg, [("Ann#1", "keep")])
+    assert app.view(seg["video"])["groups"][0]["problem"].startswith("2 kept")
+    # A second file of the same person replaces the first.
+    app.import_files([files[0]])
+    assert sorted(app.others) == ["Ann", "Bo"]
