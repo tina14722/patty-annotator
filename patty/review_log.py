@@ -11,6 +11,8 @@ EXCLUDE = "exclude"
 ACTIONS = {"event", "complete", "reopen", "undo"}
 # Refining a saved event. These work on finished segments and never change their status.
 EVENT_EDITS = {"span", "drop", "restore", "note"}
+# A reviewer's Keep / Reject of another person's event (see review.py). It does not change any segment's state.
+REVIEW_ACTIONS = {"decide"}
 MAX_NOTE = 500
 
 
@@ -56,7 +58,7 @@ def replay(entries):
             dropped.discard(e["target"])
     state = {}
     for e in entries:
-        if e["id"] in undone or e["action"] == "undo" or e["action"] in EVENT_EDITS:
+        if e["id"] in undone or e["action"] == "undo" or e["action"] in EVENT_EDITS or e["action"] in REVIEW_ACTIONS:
             continue
         s = state.setdefault(e["video"], {
             "video": e["video"], "case_id": e["case_id"], "start": e["start"], "end": e["end"],
@@ -149,6 +151,16 @@ class Log:
                               "id": entry["id"] + 1, "ts": entry["ts"], "action": "span", "target": entry["id"],
                               "first": first, "last": last})
             return entry
+
+    def decide(self, seg, changes):
+        """Appends a reviewer's decisions [(event key, "keep" | "reject" | "clear")] on other people's events."""
+        with self.lock:
+            ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            for key, decision in changes:
+                self._append({"id": (self.entries[-1]["id"] + 1) if self.entries else 1, "ts": ts,
+                              "reviewer": self.reviewer, "video": seg["video"], "case_id": seg["case_id"],
+                              "start": seg["start"], "end": seg["end"], "source_type": seg["source_type"],
+                              "phase": seg.get("phase", ""), "action": "decide", "target": key, "decision": decision})
 
     def edit_event(self, seg, action, target, first=None, last=None, note=None):
         """Sets the first and last frame (both included) of a saved event, replaces its note, or drops or

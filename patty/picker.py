@@ -17,7 +17,7 @@ KINDS = {
               "SDSC ToolBoundingBoxes (*ToolBoundingBoxes.csv)|*ToolBoundingBoxes.csv", True),
     "phases": ("Choose the SDSC file ending in Breakdown.csv", "Breakdown.csv",
                "SDSC Breakdown (*Breakdown.csv)|*Breakdown.csv", True),
-    "labels": ("Choose the label file you received (review_log.jsonl)", ".jsonl", "Label file (*.jsonl)|*.jsonl", False),
+    "labels": ("Choose the label files you received (.jsonl)", ".jsonl", "Label file (*.jsonl)|*.jsonl", True),
 }
 
 

@@ -64,7 +64,7 @@ The home page (`/`) has these steps. Each step's border turns green when it is d
 
 1. **Your name**: saved to `reviewer` in `config.json` (`POST /api/reviewer`). Labeling is disabled until it is set to something other than `your-name`.
 2. **Videos and SDSC files**: **Add videos (.mp4)**, **Add SDSC …ToolBoundingBoxes.csv**, **Add SDSC …Breakdown.csv (optional)** (`POST /api/add` with `kind` `video` / `boxes` / `phases`) show the operating system's file dialog (`patty/picker.py`: `osascript` on macOS, PowerShell `OpenFileDialog` on Windows, `zenity` on Linux). The chosen files are hard-linked into `data/videos/` or `data/sdsc/`, or copied in the background with progress (`GET /api/add`) when on another disk. A file with a wrong ending is refused; a different file with the same name already there is refused. **Show** next to the data path opens `data/`. The page lists every case found, how many of its videos were found, and what is missing. **Show** reveals a case's SDSC folder. **🗑 Delete** (`POST /api/remove_case` `{case}`, `workspace.remove_case`) moves the case's videos and SDSC files (not videos another case uses) to `removed/<case>-<time>/` in the workspace, deletes its frames and `work/cases/<case>.json`, and drops its segments from `segments.json`; the label log is not touched. It is refused while files are being added or clips made. Videos that no SDSC file names are listed as not used. **Check again** rescans. The page also rescans when the browser window regains focus. Incomplete cases do not block the others.
-3. **Continue from a label file**: **Choose label file** shows a file dialog and loads the chosen `.jsonl` (`POST /api/import` with `{"choose": true}`), like `run.py import-labels --file` (section 11). It replaces the current log after backing it up. The block shows the absolute path of the loaded file, the record count, the people in it, and the backup path (from `output/metadata/imported_from.json`). A file placed in `shared_labels/` by hand still shows an **Import** button.
+3. **Load label files**: **Choose label files** shows a file dialog (several files allowed) and loads them (`POST /api/import` with `{"choose": true}`; `App.import_files`). A file whose owner (`review.owner`: the `reviewer` of most of its records) is the current reviewer replaces the current log after backing it up, like `run.py import-labels --file` (section 11). Every other file is stored as `labels_from_others/<name>.jsonl` for review (section 11a), replacing that person's earlier file; the block lists them with **Remove** (`POST /api/remove_person`). A name must be set first. The block shows the absolute path of the loaded file, the record count, the people in it, and the backup path (from `output/metadata/imported_from.json`). A file placed in `shared_labels/` by hand still shows an **Import** button.
 4. **Make the clips to label** (button **Make clips**): runs `extract` for every complete case and then `segments`, in the background, with a progress bar (case, file, percent). Incomplete cases are skipped. Running it again skips files that are already extracted.
 5. **Label**: **Start labeling →** (`/label`) and **Review events** (`/refine`). Both are enabled once there are segments and the name is set. It shows how many segments are finished.
 
@@ -294,6 +294,18 @@ state = replay(read(Path("output/metadata/review_log.jsonl")))
 #                   "dropped", "case_id", "start", "end", ...}
 ```
 
+## 11a. Review of several labelers
+
+Each video is labeled independently by two or more people; a reviewer decides. Code: `patty/review.py`.
+
+- Loaded files live in `<workspace>/labels_from_others/` with `index.json` (name → file, source path, records, time). `App.others` holds each person's entries and replayed state. Labelers without loaded files see only their own labels.
+- `/label` draws one track per person (`S.reviewing`, `S.others`): yours on top, then the others by name. Their events: kept = solid with a white edge, rejected = faint, undecided = dashed yellow edge.
+- Groups (`review.segment_view`): every live event of everyone in the segment, keyed `<person>#<event id>`; events of different people whose first-to-last frames overlap are joined (transitively), regardless of label. Your own events are always kept. A group is unresolved when any event of another person has no decision, or when more than one event is kept.
+- Decisions are `decide` records in the reviewer's own log (`target` = key, `decision` = `keep` / `reject` / `clear`; the last one wins). `POST /api/decide {video, key, decision}`: Keep also rejects the group's other events of other people.
+- `/api/state` adds per segment `unresolved` and `finished_by`, and `unresolved` in total; `/api/segment` adds `review` (`events`, `groups`, `unresolved`) and `others_status`.
+- `POST /api/export_final` writes `final_labels.json` to the export folder and is refused while anything is unresolved. Content: `format`, `version`, `exported_at`, `reviewer`, `labelers`, `fps`, `segments` (each with `video`, `case_id`, `start`, `end`, `source_type`, `phase`, `finished_by`, `reviewer_status`, and `events`: kept events and the reviewer's own, with `frame`, `label`, `note`, `by`, `source`, `kept_by`, and `first`/`last`; procedure frames), and `history` (`reviewer`: the reviewer's log; `labelers`: each person's log). The message notes segments finished by fewer than two labelers.
+- `frames.needed_ranges` includes the segments of loaded files, so **Make clips** extracts them too.
+
 ## 15. Log format
 
 One JSON object per line. Common fields: `id` (increasing), `ts`, `reviewer`, `video`, `case_id`, `start`, `end`, `source_type`, `phase`, `action`. `action` is one of:
@@ -302,6 +314,7 @@ One JSON object per line. Common fields: `id` (increasing), `ts`, `reviewer`, `v
 - `complete`, `reopen`, and `undo` (`target`: the id that was undone)
 - `span` (`target`, `first`, `last`; the latest span of an event wins), `drop`, and `restore` (`target`)
 - `note` (`target`, `note`; the latest note of an event replaces the note it was created with)
+- `decide` (`target`: `<person>#<event id>` of another person's event, `decision`: `keep` / `reject` / `clear`; a reviewer's decision, section 11a)
 
 ## 16. Troubleshooting
 

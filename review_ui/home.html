@@ -73,10 +73,12 @@ code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding
   </section>
 
   <section id="s3">
-    <h2><span class="n">3</span>Continue from a label file <span class="muted">(optional)</span></h2>
-    <p class="muted">If someone sent you the latest label file (<code>review_log_export.jsonl</code>), save it anywhere, click the button and choose it. It <b>replaces</b> the labels in this app, so you continue from where they stopped. Every label shows who made it, and you can change any of them. Your previous labels are kept as a backup file. The file you choose is not changed.</p>
-    <div class="row"><button id="importPick">Choose label file (.jsonl)</button><button id="import" hidden>Import</button><span id="recv" class="muted"></span></div>
+    <h2><span class="n">3</span>Load label files <span class="muted">(reviewers, or to continue your own labels)</span></h2>
+    <p class="muted"><b>Reviewer:</b> each labeler sends you their exported file (<code>review_log_export.jsonl</code>). Save them anywhere, click the button and choose all of them at once. Each person's labels are shown on their own track on the label page, and you keep or reject every one of their events. A newer file of the same person replaces the older one.<br>
+    <b>Labeler:</b> you do not need this step. Only a file with <b>your own name</b> in it (for example from your other computer) is loaded as your labels; your previous labels are kept as a backup file. The files you choose are not changed.</p>
+    <div class="row"><button id="importPick">Choose label files (.jsonl)</button><button id="import" hidden>Import</button><span id="recv" class="muted"></span></div>
     <div id="importState"></div>
+    <div id="othersState"></div>
   </section>
 
   <section id="s4">
@@ -100,6 +102,12 @@ code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding
     <p class="muted"><b>Export labels</b> saves one file, <code id="exportName">review_log_export.jsonl</code>, with every label in this app, by everyone, with who made and who changed each one and the full history of changes. The first time you choose a folder; after that, each export replaces the file there with the latest labels. The labeling pages have the same button. Send the file to the next person or your team (for example by email). Never post it publicly.</p>
     <div class="row"><button class="primary" id="export">⤓ Export labels</button><button id="exportTo">Change folder…</button><button id="showLabels" disabled>Show label file</button></div>
     <div id="exportState"></div>
+    <div id="finalSec" hidden>
+      <h2>Export final labels <span class="muted">(reviewer)</span></h2>
+      <p class="muted">When every event of the other people has your decision, <b>Export final labels</b> saves <code>final_labels.json</code> into the same folder: the final events of every segment (the kept ones and your own), plus the full history of everyone's labels and your decisions. It cannot be exported while overlapping or undecided events are left.</p>
+      <div class="row"><button class="primary" id="exportFinal">⤓ Export final labels</button></div>
+      <div id="finalState"></div>
+    </div>
   </section>
 
   <div class="row" id="quitRow" hidden><button id="quit">Quit Patty Annotator</button><span class="muted">Your labels are saved as you go.</span></div>
@@ -159,7 +167,16 @@ function render(h) {
   const im = h.imported, dots = names => names.map(n => `<span class="dot" style="background:${COLORS[Math.max(0, h.people.indexOf(n)) % COLORS.length]}"></span> ${esc(n)}`).join(" &nbsp; ");
   if (!$("importState").dataset.busy) $("importState").innerHTML = im ? `<p><span class="ok">✔ Loaded</span> ${im.records} records on ${when(im.time)} from:<br><code>${esc(im.source)}</code></p>`
     + `<p class="muted">Labels by: ${dots(im.people || [])}</p>` + (im.backup ? `<p class="muted">Previous labels kept as <code>${esc(im.backup)}</code></p>` : "") : "";
-  $("s3").className = im ? "done" : "";
+  $("s3").className = im || h.others.length ? "done" : "";
+  $("othersState").innerHTML = h.others.length
+    ? `<p><span class="ok">✔ Labels loaded for review</span> (${h.others.length} ${h.others.length === 1 ? "person" : "people"}):</p>`
+      + h.others.map(o => `<div class="item"><span class="dot" style="background:${COLORS[Math.max(0, h.people.indexOf(o.name)) % COLORS.length]}"></span><span><b>${esc(o.name)}</b> <span class="muted">· ${o.records} records · loaded ${when(o.time)} from</span><br><code>${esc(o.source)}</code></span><button data-rmperson="${esc(o.name)}" title="Take this person's labels out of the app">Remove</button></div>`).join("")
+      + (h.unresolved ? `<p class="warn">⚠ ${h.unresolved} event group${h.unresolved === 1 ? "" : "s"} still need${h.unresolved === 1 ? "s" : ""} your decision. Open <a href="/label">the label page</a> and use “Next to resolve”.</p>` : '<p class="ok">✔ Every event has your decision.</p>')
+    : "";
+  $("finalSec").hidden = !h.others.length;
+  $("exportFinal").classList.toggle("blocked", h.unresolved > 0);
+  const fe = h.final_exported;
+  if (!$("finalState").dataset.busy) $("finalState").innerHTML = fe ? `<p><span class="ok">✔ Exported</span> ${fe.events} events in ${fe.segments} segments on ${when(fe.time)} to:<br><code>${esc(fe.path)}</code></p>` : "";
   $("exportName").textContent = h.export_name;
   $("export").classList.toggle("blocked", !h.has_labels);
   const ex = h.exported;
@@ -291,6 +308,7 @@ $("importPick").onclick = async () => {
     const r = await api("/api/import", {choose: true});
     delete $("importState").dataset.busy;
     render(r);
+    if (r.message) $("importState").insertAdjacentHTML("afterbegin", `<p><span class="ok">✔</span> ${esc(r.message)}</p>`);
   } catch (e) {
     delete $("importState").dataset.busy;
     $("importState").innerHTML = `<p class="bad">✘ ${esc(e.message)}</p>`;
@@ -312,6 +330,20 @@ async function exportLabels(choose) {
   }
 }
 $("export").onclick = () => exportLabels(false);
+$("othersState").addEventListener("click", e => { const b = e.target.closest("button[data-rmperson]"); if (b) post("/api/remove_person", {name: b.dataset.rmperson}); });
+$("exportFinal").onclick = async () => {
+  $("finalState").dataset.busy = "1";
+  $("finalState").innerHTML = H.exported ? "" : '<p class="muted">Choose a folder in the window that opens. If you do not see it, look behind the browser.</p>';
+  try {
+    const r = await api("/api/export_final", {});
+    delete $("finalState").dataset.busy;
+    render(r);
+    if (r.message) $("finalState").innerHTML = `<p><span class="ok">✔</span> ${esc(r.message)}</p>`;
+  } catch (e) {
+    delete $("finalState").dataset.busy;
+    $("finalState").innerHTML = `<p class="bad">✘ ${esc(e.message)}</p>`;
+  }
+};
 $("exportTo").onclick = () => exportLabels(true);
 $("import").onclick = () => post("/api/import");
 $("prepare").onclick = async () => { if (showWhy("prepare")) return; say(""); const r = await post("/api/prepare"); if (r) watchPrepare(); };
