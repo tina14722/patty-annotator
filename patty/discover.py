@@ -77,10 +77,9 @@ def scan(root):
         case = {"case_id": case_id_for(csv_path.name), "boxes_csv": str(csv_path), "folder": str(csv_path.parent),
                 "breakdown_csv": None, "videos": [], "problems": []}
         phases = csv_path.with_name(csv_path.name[: -len(BOXES)] + PHASES)
+        # Breakdown.csv is optional: without it, background clips are drawn from the whole video, unnamed.
         if phases.is_file():
             case["breakdown_csv"] = str(phases)
-        else:
-            case["problems"].append(f"Missing {phases.name} next to {csv_path.name}")
         try:
             names = video_names(csv_path)
         except (OSError, ValueError, csv.Error) as err:

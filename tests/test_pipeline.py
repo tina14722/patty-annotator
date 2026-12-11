@@ -9,7 +9,7 @@ HEADER = ["Clip Id", "Video File Name", "Frame Number", "Procedure Level Time", 
           "Tool Id", "Tool Label", "X-center", "Y-center", "Width", "Height", "Confidence"]
 
 
-def make_case(folder, prefix, video):
+def make_case(folder, prefix, video, breakdown=True):
     folder.mkdir(parents=True, exist_ok=True)
     media.run(["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=15", "-t", "20",
                "-pix_fmt", "yuv420p", str(folder / video)], check=True)
@@ -17,6 +17,8 @@ def make_case(folder, prefix, video):
         w = csv.writer(f)
         w.writerow(HEADER)
         w.writerow(["x", video, 150, "", 150, 5, "Cotton Patty", 0.5, 0.5, 0.2, 0.2, 0.9])
+    if not breakdown:
+        return
     with open(folder / f"{prefix}-Demo-Breakdown.csv", "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["Clip Id", "Video File Name", "Segment Type", "Name", "Starting On", "Ending At",
@@ -44,12 +46,15 @@ def test_full_workflow(tmp_path):
     home = app.home()
     assert home["prepare"]["error"] is None and home["next"] == "review" and home["queued_segments"] == 2
 
-    # A third surgery added later is prepared on its own; the queue keeps the first two.
-    make_case(cfg.data_root / "third", "Demo_03", "other.mp4")
-    assert app.home()["next"] == "extract"
+    # A third surgery added later, without the optional Breakdown.csv, is prepared on its own;
+    # the queue keeps the first two.
+    make_case(cfg.data_root / "third", "Demo_03", "other.mp4", breakdown=False)
+    third = app.home()["cases"][2]
+    assert third["problems"] == [] and third["breakdown"] is False and app.home()["next"] == "extract"
     app.start_prepare()
     app_thread_wait(app)
     assert app.home()["next"] == "review" and app.home()["queued_segments"] == 3
+    assert [s["phase"] for s in app.queue if s["case_id"] == "demo_03"] == [""]
 
     seg = app.queue[0]
     assert (seg["start"], seg["end"]) == (75, 226)

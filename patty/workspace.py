@@ -24,9 +24,10 @@ def setup(cfg):
             "and put that surgery's SDSC files in the same subfolder.\n")
     _folder(cfg.sdsc_dir, SDSC_NOTE,
             "Put the SDSC files of every surgery in this folder. Subfolders are fine.\n"
-            "Each surgery needs two files with the same beginning, for example:\n"
+            "Each surgery needs its ToolBoundingBoxes.csv. Its Breakdown.csv is optional (it adds phase names).\n"
+            "The two files have the same beginning, for example:\n"
             "  Cotton_project_01-Procedure-ToolBoundingBoxes.csv\n"
-            "  Cotton_project_01-Procedure-Breakdown.csv\n"
+            "  Cotton_project_01-Procedure-Breakdown.csv  (optional)\n"
             "The text before the first '-' is the case name. Keep the original file names.\n")
     shared = shared_dir(cfg)
     _folder(shared, LABELS_NOTE,
@@ -53,7 +54,7 @@ def status(cfg):
         out["cases"].append({
             "case_id": c["case_id"], "folder": c["folder"], "sdsc_file": Path(c["boxes_csv"]).name,
             "videos": [v["name"] for v in c["videos"]], "videos_found": sum(v["found"] for v in c["videos"]),
-            "problems": c["problems"],
+            "problems": c["problems"], "breakdown": c["breakdown_csv"] is not None,
             "extracted": (cfg.work_dir / "cases" / f"{c['case_id']}.json").exists()})
     ready = [c for c in out["cases"] if not c["problems"]]
     out["ready"] = len(ready)
@@ -84,6 +85,8 @@ def check(cfg):
         state = "OK     " if not c["problems"] else "MISSING"
         lines += ["", f"{state}  {c['case_id']}  ({c['sdsc_file']}, {c['videos_found']} of {len(c['videos'])} videos)"]
         lines += [f"         {p}" for p in c["problems"]]
+        if not c["breakdown"]:
+            lines.append("         No Breakdown.csv (optional): clips are made without phase names")
     if st["unused_videos"]:
         lines += ["", "Videos not named in any SDSC file (ignored): " + ", ".join(st["unused_videos"])]
     lines.append("")

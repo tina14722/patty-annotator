@@ -50,10 +50,9 @@ class Config:
         return Path(self.case(case_id)["boxes_csv"])
 
     def breakdown_csv(self, case_id):
+        """The case's Breakdown.csv, or None when there is none (it is optional)."""
         path = self.case(case_id)["breakdown_csv"]
-        if path is None:
-            raise FileNotFoundError(f"{case_id}: no Breakdown.csv next to {self.boxes_csv(case_id).name}")
-        return Path(path)
+        return Path(path) if path else None
 
     def video_files(self, case_id):
         """The case's video files that were found on disk."""
