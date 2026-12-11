@@ -375,3 +375,25 @@ def test_a_saved_event_can_get_a_note_later(log):
     assert log.state()[SEG["video"]]["events"][0]["note"] == ""
     with pytest.raises(review_log.ReviewError):
         log.edit_event(SEG, "note", eid, note="x" * 501)
+
+
+def test_deleting_a_surgery_moves_its_files_out_and_keeps_labels(tmp_path):
+    from patty import workspace
+    cfg = make_cfg(tmp_path)
+    workspace.setup(cfg)
+    for i in (1, 2):
+        _csvs(cfg.sdsc_dir / f"s{i}", f"Case_{i}", [f"v{i}.mp4"])
+        (cfg.sdsc_dir / f"s{i}" / f"v{i}.mp4").write_bytes(b"x")
+    (cfg.frames_dir("case_1", "review")).mkdir(parents=True)
+    cfg.segments_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg.segments_path.write_text(json.dumps([{"case_id": "case_1"}, {"case_id": "case_2"}]))
+    cfg.log_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg.log_path.write_text("kept\n")
+    dest = workspace.remove_case(cfg, "case_1")
+    assert sorted(p.name for p in dest.rglob("*") if p.is_file()) == [
+        "Case_1-Surgery-Breakdown.csv", "Case_1-Surgery-ToolBoundingBoxes.csv", "v1.mp4"]
+    assert not dest.is_relative_to(cfg.data_root)
+    assert [c["case_id"] for c in cfg.cases] == ["case_2"]
+    assert not cfg.frames_dir("case_1", "review").exists()
+    assert json.loads(cfg.segments_path.read_text()) == [{"case_id": "case_2"}]
+    assert cfg.log_path.read_text() == "kept\n"

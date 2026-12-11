@@ -36,6 +36,7 @@ input{background:var(--bg);color:var(--text);border:1px solid var(--line);border
 .cases{margin:10px 0 4px;border-top:1px solid var(--line)}
 .cases .item{margin:0;padding:8px 0;border-bottom:1px solid var(--line)}
 .cases .item button{padding:3px 10px;font-size:13px}
+.btns{display:flex;gap:6px}
 .prob{color:var(--bad);font-size:13.5px}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-top:5px}
 .ok{color:var(--ok)}
@@ -142,7 +143,8 @@ function render(h) {
   html += '<div class="cases">' + h.cases.map(c => item(!c.problems.length,
     `<b>${esc(c.case_id)}</b> <span class="muted">· ${c.videos_found} of ${c.videos.length} video${c.videos.length === 1 ? "" : "s"}${c.prepared ? " · clips made" : ""}${c.breakdown ? "" : " · no Breakdown.csv (optional)"}</span>`
       + c.problems.map(x => `<div class="prob">${esc(x)}</div>`).join(""),
-    `<button data-open="case" data-case="${esc(c.case_id)}" title="Show this surgery's SDSC files">Show</button>`)).join("") + "</div>";
+    `<span class="btns"><button data-open="case" data-case="${esc(c.case_id)}" title="Show this surgery's SDSC files">Show</button>`
+      + `<button data-del="${esc(c.case_id)}" title="Take this surgery and its videos out of the app. Labels are kept.">🗑 Delete</button></span>`)).join("") + "</div>";
   if (h.unused_videos.length) html += `<p class="muted">Not named in any SDSC file, so not used: ${h.unused_videos.map(esc).join(", ")}</p>`;
   html += `<p class="muted">The files are kept in <code>${esc(h.data_dir)}</code>. <button id="openData">Show</button> <button id="recheck">Check again</button></p>`;
   $("cases").innerHTML = html;
@@ -251,7 +253,12 @@ async function watchPrepare() {
 
 $("saveName").onclick = () => post("/api/reviewer", {name: $("name").value}).then(r => r && say("Name saved.", "ok"));
 $("name").addEventListener("keydown", e => { if (e.key === "Enter") $("saveName").click(); });
-$("cases").addEventListener("click", e => { const b = e.target.closest("button[data-open]"); if (b) post("/api/open", {kind: b.dataset.open, case: b.dataset.case}); });
+$("cases").addEventListener("click", e => {
+  const b = e.target.closest("button[data-open]");
+  if (b) post("/api/open", {kind: b.dataset.open, case: b.dataset.case});
+  const d = e.target.closest("button[data-del]");
+  if (d) post("/api/remove_case", {case: d.dataset.del});
+});
 document.querySelectorAll("button[data-add]").forEach(b => b.onclick = async () => {
   say("Choose the files in the window that opens. If you do not see it, look behind the browser.");
   const r = await post("/api/add", {kind: b.dataset.add});

@@ -210,6 +210,14 @@ class App:
         info = workspace.export_labels(self.cfg, folder)
         return f"Exported {info['records']} records to {info['path']}"
 
+    def remove_case(self, case_id):
+        if self.prepare_state["running"] or self.add_state["running"]:
+            raise ValueError("Wait until the files are added or the clips are made, then delete.")
+        dest = workspace.remove_case(self.cfg, case_id)
+        self.reload()
+        return (f"Deleted {case_id} from the app. Its files were moved to {dest} "
+                "(delete that folder to free the space). Its labels are kept.")
+
     def _add(self, plan):
         st = self.add_state
         try:
@@ -320,7 +328,7 @@ def make_handler(app):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             url = urlparse(self.path)
             if url.path in ("/api/reviewer", "/api/open", "/api/add", "/api/import", "/api/export",
-                            "/api/prepare", "/api/quit"):
+                            "/api/prepare", "/api/quit", "/api/remove_case"):
                 self._home_action(url.path, body)
                 return
             if body.get("video") not in app.by_id:
@@ -371,6 +379,8 @@ def make_handler(app):
                         app.reload()
                 elif path == "/api/prepare":
                     app.start_prepare()
+                elif path == "/api/remove_case":
+                    message = app.remove_case(body.get("case", ""))
                 elif path == "/api/quit":
                     if app.on_quit is None:
                         raise ValueError("Stop the server with Ctrl+C in the terminal.")
