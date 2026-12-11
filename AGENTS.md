@@ -61,7 +61,7 @@ What the app does when launched:
 The home page (`/`) has these steps. Each step's border turns green when it is done:
 
 1. **Your name**: saved to `reviewer` in `config.json` (`POST /api/reviewer`). Labeling is disabled until it is set to something other than `your-name`.
-2. **Videos and SDSC files**: **Add videos (.mp4)**, **Add SDSC …ToolBoundingBoxes.csv**, **Add SDSC …Breakdown.csv** (`POST /api/add` with `kind` `video` / `boxes` / `phases`) show the operating system's file dialog (`patty/picker.py`: `osascript` on macOS, PowerShell `OpenFileDialog` on Windows, `zenity` on Linux). The chosen files are hard-linked into `data/videos/` or `data/sdsc/`, or copied in the background with progress (`GET /api/add`) when on another disk. A file with a wrong ending is refused; a different file with the same name already there is refused. **Show** next to the data path opens `data/`. The page lists every case found, how many of its videos were found, and what is missing. **Show** reveals a case's SDSC folder. Videos that no SDSC file names are listed as not used. **Check again** rescans. The page also rescans when the browser window regains focus. Incomplete cases do not block the others.
+2. **Videos and SDSC files**: **Add videos (.mp4)**, **Add SDSC …ToolBoundingBoxes.csv**, **Add SDSC …Breakdown.csv (optional)** (`POST /api/add` with `kind` `video` / `boxes` / `phases`) show the operating system's file dialog (`patty/picker.py`: `osascript` on macOS, PowerShell `OpenFileDialog` on Windows, `zenity` on Linux). The chosen files are hard-linked into `data/videos/` or `data/sdsc/`, or copied in the background with progress (`GET /api/add`) when on another disk. A file with a wrong ending is refused; a different file with the same name already there is refused. **Show** next to the data path opens `data/`. The page lists every case found, how many of its videos were found, and what is missing. **Show** reveals a case's SDSC folder. Videos that no SDSC file names are listed as not used. **Check again** rescans. The page also rescans when the browser window regains focus. Incomplete cases do not block the others.
 3. **Continue from a label file**: **Choose label file** shows a file dialog and loads the chosen `.jsonl` (`POST /api/import` with `{"choose": true}`), like `run.py import-labels --file` (section 11). It replaces the current log after backing it up. The block shows the absolute path of the loaded file, the record count, the people in it, and the backup path (from `output/metadata/imported_from.json`). A file placed in `shared_labels/` by hand still shows an **Import** button.
 4. **Make the clips to label** (button **Make clips**): runs `extract` for every complete case and then `segments`, in the background, with a progress bar (case, file, percent). Incomplete cases are skipped. Running it again skips files that are already extracted.
 5. **Label**: **Start labeling →** (`/label`) and **Review events** (`/refine`). Both are enabled once there are segments and the name is set. It shows how many segments are finished.
@@ -128,15 +128,15 @@ Put the files anywhere under `data_root`. Subfolders are fine. The simplest layo
 ```
 data/
   videos/   the .mp4 files of every surgery (extension .mp4 or .MP4)
-  sdsc/     two CSVs per surgery: <name>-...-ToolBoundingBoxes.csv and <name>-...-Breakdown.csv
+  sdsc/     per surgery: <name>-...-ToolBoundingBoxes.csv, and optionally <name>-...-Breakdown.csv
 ```
 
 How cases are found (`patty/discover.py`), on every check:
 
-- Every file ending in `ToolBoundingBoxes.csv` is one case. Its `Breakdown.csv` must be in the same folder with the same beginning (the name with `ToolBoundingBoxes.csv` replaced by `Breakdown.csv`).
+- Every file ending in `ToolBoundingBoxes.csv` is one case. Its `Breakdown.csv`, if any, is the file in the same folder with the same beginning (the name with `ToolBoundingBoxes.csv` replaced by `Breakdown.csv`). It is optional: without it, segments have an empty `phase` and background windows are drawn from the whole case as one phase.
 - The case's videos are the files named in the CSV's `Video File Name` column, looked up by exact file name anywhere under `data_root`. Files and folders starting with `.` are ignored.
 - If two surgeries have videos with the same file name, put each surgery's videos and SDSC files together in a folder of its own (for example the older layout `data/<surgery>/video/` + `data/<surgery>/sdsc/`, which still works). A video belongs to the SDSC file whose folder it shares the deepest folder with. Videos in `data/videos/` are shared and can be used by any case that names them. If a name still matches several equally close files, the case reports it.
-- A case with a missing video, a missing `Breakdown.csv`, or the same `case_id` as another case is incomplete. It is skipped when preparing; the other cases are prepared.
+- A case with a missing video or the same `case_id` as another case is incomplete. It is skipped when preparing; the other cases are prepared.
 - `.mp4` files not named by any CSV are listed as not used.
 
 The home page (step 2) and `python3 run.py check` show each case found, how many of its videos were found, and the problems. `check` also prints where the folders are, exits with code 1 if no case is ready or any case is incomplete, and otherwise prints the next command (`extract`, `segments`, or `review`).

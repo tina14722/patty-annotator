@@ -82,7 +82,9 @@ def phase_at(phases, frame):
 def build_case(cfg, case_id):
     timeline = sdsc.build_timeline(cfg, case_id)
     total = sdsc.total_frames(timeline)
-    phases = sdsc.read_phases(cfg.breakdown_csv(case_id))
+    breakdown = cfg.breakdown_csv(case_id)
+    # Without a Breakdown.csv the whole video is one unnamed phase.
+    phases = sdsc.read_phases(breakdown) if breakdown else [("", 0, total)]
     hits = [b["frame"] for b in sdsc.read_boxes(cfg.boxes_csv(case_id)) if b["label"] == cfg.label]
     pad = int(cfg.pad_seconds * cfg.fps)
     windows = merge_detections(hits, pad, total)

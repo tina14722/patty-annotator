@@ -64,8 +64,8 @@ code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding
 
   <section id="s2">
     <h2><span class="n">2</span>Put the videos and SDSC files in their folders</h2>
-    <p class="muted">Each surgery needs its video file(s) and two SDSC files. Click a button and choose the files in the window that opens; you can choose several at once. Add as many surgeries as you have, now or later. The list below shows what is complete.</p>
-    <div class="row"><button class="primary" data-add="video">Add videos (.mp4)</button><button class="primary" data-add="boxes">Add SDSC …ToolBoundingBoxes.csv</button><button class="primary" data-add="phases">Add SDSC …Breakdown.csv</button></div>
+    <p class="muted">Each surgery needs its video file(s) and its SDSC …ToolBoundingBoxes.csv. The …Breakdown.csv is optional (it only adds phase names). Click a button and choose the files in the window that opens; you can choose several at once. Add as many surgeries as you have, now or later. The list below shows what is complete.</p>
+    <div class="row"><button class="primary" data-add="video">Add videos (.mp4)</button><button class="primary" data-add="boxes">Add SDSC …ToolBoundingBoxes.csv</button><button class="primary" data-add="phases">Add SDSC …Breakdown.csv (optional)</button></div>
     <div class="row"><span id="addState" class="muted"></span></div>
     <div class="bar" id="addBar" hidden><i></i></div>
     <div id="cases"></div>
@@ -138,9 +138,9 @@ function render(h) {
   let html = h.ffmpeg ? "" : item(false, "The video tool (ffmpeg) is missing. Please reinstall the app.");
   const n = h.cases.length, bad = n - h.ready;
   html += n ? `<p>Found <b>${n}</b> ${n === 1 ? "surgery" : "surgeries"}: <span class="ok">${h.ready} ready</span>${bad ? `, <span class="bad">${bad} missing files</span> (skipped until complete)` : ""}.</p>`
-    : '<p class="warn">No surgery yet. Add its video and its two SDSC files with the buttons above.</p>';
+    : '<p class="warn">No surgery yet. Add its video and its SDSC files with the buttons above.</p>';
   html += '<div class="cases">' + h.cases.map(c => item(!c.problems.length,
-    `<b>${esc(c.case_id)}</b> <span class="muted">· ${c.videos_found} of ${c.videos.length} video${c.videos.length === 1 ? "" : "s"}${c.prepared ? " · clips made" : ""}</span>`
+    `<b>${esc(c.case_id)}</b> <span class="muted">· ${c.videos_found} of ${c.videos.length} video${c.videos.length === 1 ? "" : "s"}${c.prepared ? " · clips made" : ""}${c.breakdown ? "" : " · no Breakdown.csv (optional)"}</span>`
       + c.problems.map(x => `<div class="prob">${esc(x)}</div>`).join(""),
     `<button data-open="case" data-case="${esc(c.case_id)}" title="Show this surgery's SDSC files">Show</button>`)).join("") + "</div>";
   if (h.unused_videos.length) html += `<p class="muted">Not named in any SDSC file, so not used: ${h.unused_videos.map(esc).join(", ")}</p>`;
@@ -189,7 +189,7 @@ const COLORS = ["#4aa3ff", "#f5a623", "#c77dff", "#2ec4b6", "#ff6b9a", "#a0d468"
 function startBlockers(h) {
   const out = [];
   if (!h.reviewer_set) out.push(["Your name is missing. Type it in step 1 and click Save.", "s1"]);
-  if (!h.cases.length) out.push(["No surgery has been added. Add its videos and two SDSC files in step 2.", "s2"]);
+  if (!h.cases.length) out.push(["No surgery has been added. Add its videos and SDSC files in step 2.", "s2"]);
   else if (!h.ready) out.push(["No surgery has all its files yet. The red lines in step 2 say what is missing.", "s2"]);
   if (h.prepare.running) out.push(["The clips are still being made in step 4. Wait until it finishes.", "s4"]);
   else if (h.ready && !h.queued_segments) out.push(["The clips have not been made yet. Click Make clips in step 4.", "s4"]);
@@ -198,7 +198,7 @@ function startBlockers(h) {
 function prepBlockers(h) {
   const out = [];
   if (!h.ffmpeg) out.push(["The video tool (ffmpeg) is missing. Download the app again.", null]);
-  if (!h.cases.length) out.push(["No surgery has been added. Add its videos and two SDSC files in step 2.", "s2"]);
+  if (!h.cases.length) out.push(["No surgery has been added. Add its videos and SDSC files in step 2.", "s2"]);
   else if (!h.ready) out.push(["No surgery has all its files yet. The red lines in step 2 say what is missing.", "s2"]);
   if (h.prepare.running) out.push(["The clips are being made right now.", null]);
   return out;

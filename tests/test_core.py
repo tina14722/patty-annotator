@@ -274,7 +274,8 @@ def test_same_video_names_in_two_surgeries_use_the_nearest_folder(tmp_path):
     assert found["b"]["videos"][0]["path"] == str(root / "B" / "clip.mp4")
     # C may not take a video from another surgery's folder, and dup.mp4 cannot be told apart.
     problems = found["c"]["problems"]
-    assert any("Breakdown" in p for p in problems) and "Missing video: clip.mp4" in problems
+    assert "Missing video: clip.mp4" in problems and not any("Breakdown" in p for p in problems)
+    assert found["c"]["breakdown_csv"] is None and found["a"]["breakdown_csv"]
     assert any(p.startswith("dup.mp4 exists in several folders") for p in problems)
 
 
