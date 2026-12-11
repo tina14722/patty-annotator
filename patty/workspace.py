@@ -195,3 +195,32 @@ def export_labels(cfg, folder):
 def last_export(cfg):
     path = cfg.log_path.parent / "exported_to.json"
     return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
+def removed_dir(cfg):
+    return cfg.path.parent / "removed"
+
+
+def remove_case(cfg, case_id):
+    """Takes a surgery out of the app: moves its videos and SDSC files from the data folder to
+    removed/<case>-<time>/, deletes its clips and drops its unlabelled segments from the review queue.
+    The label log is not touched. Returns the folder the files were moved to."""
+    case = cfg.case(case_id)
+    others = {v["path"] for c in cfg.cases if c["case_id"] != case_id for v in c["videos"] if v["path"]}
+    files = [case["boxes_csv"], case["breakdown_csv"]] + [v["path"] for v in case["videos"] if v["path"]]
+    files = [Path(p) for p in dict.fromkeys(files) if p and p not in others]
+    dest = removed_dir(cfg) / f"{case_id}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+    dest.mkdir(parents=True, exist_ok=True)
+    for src in files:
+        rel = src.relative_to(cfg.data_root) if src.is_relative_to(cfg.data_root) else Path(src.name)
+        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(src), str(dest / rel))
+    for kind in ("train", "review"):
+        shutil.rmtree(cfg.frames_dir(case_id, kind), ignore_errors=True)
+    frames.case_info_path(cfg, case_id).unlink(missing_ok=True)
+    if cfg.segments_path.exists():
+        queue = json.loads(cfg.segments_path.read_text(encoding="utf-8"))
+        cfg.segments_path.write_text(json.dumps([s for s in queue if s["case_id"] != case_id], indent=1,
+                                                ensure_ascii=False), encoding="utf-8")
+    cfg.refresh()
+    return dest
