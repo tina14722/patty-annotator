@@ -85,8 +85,6 @@ def check(cfg):
         state = "OK     " if not c["problems"] else "MISSING"
         lines += ["", f"{state}  {c['case_id']}  ({c['sdsc_file']}, {c['videos_found']} of {len(c['videos'])} videos)"]
         lines += [f"         {p}" for p in c["problems"]]
-        if not c["breakdown"]:
-            lines.append("         No Breakdown.csv (optional): clips are made without phase names")
     if st["unused_videos"]:
         lines += ["", "Videos not named in any SDSC file (ignored): " + ", ".join(st["unused_videos"])]
     lines.append("")

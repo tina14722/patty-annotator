@@ -65,8 +65,9 @@ code{background:var(--bg);border:1px solid var(--line);border-radius:4px;padding
 
   <section id="s2">
     <h2><span class="n">2</span>Put the videos and SDSC files in their folders</h2>
-    <p class="muted">Each surgery needs its video file(s) and its SDSC …ToolBoundingBoxes.csv. The …Breakdown.csv is optional (it only adds phase names). Click a button and choose the files in the window that opens; you can choose several at once. Add as many surgeries as you have, now or later. The list below shows what is complete.</p>
-    <div class="row"><button class="primary" data-add="video">Add videos (.mp4)</button><button class="primary" data-add="boxes">Add SDSC …ToolBoundingBoxes.csv</button><button class="primary" data-add="phases">Add SDSC …Breakdown.csv (optional)</button></div>
+    <p class="muted">Each surgery needs its video file(s) and its SDSC …ToolBoundingBoxes.csv. Easiest: click <b>Add surgery folder</b> and choose the folder you downloaded (from Box, for example), with the videos and the CSV inside. You can also choose a folder that holds several surgery folders. Only the videos the CSV names are used; other files in the folder are skipped. Add as many surgeries as you have, now or later. The list below shows what is complete.</p>
+    <div class="row"><button class="primary" id="addFolder" data-add-folder>Add surgery folder</button></div>
+    <div class="row"><span class="muted">Or add single files:</span><button data-add="video">Add videos (.mp4)</button><button data-add="boxes">Add SDSC …ToolBoundingBoxes.csv</button></div>
     <div class="row"><span id="addState" class="muted"></span></div>
     <div class="bar" id="addBar" hidden><i></i></div>
     <div id="cases"></div>
@@ -149,7 +150,7 @@ function render(h) {
   html += n ? `<p>Found <b>${n}</b> ${n === 1 ? "surgery" : "surgeries"}: <span class="ok">${h.ready} ready</span>${bad ? `, <span class="bad">${bad} missing files</span> (skipped until complete)` : ""}.</p>`
     : '<p class="warn">No surgery yet. Add its video and its SDSC files with the buttons above.</p>';
   html += '<div class="cases">' + h.cases.map(c => item(!c.problems.length,
-    `<b>${esc(c.case_id)}</b> <span class="muted">· ${c.videos_found} of ${c.videos.length} video${c.videos.length === 1 ? "" : "s"}${c.prepared ? " · clips made" : ""}${c.breakdown ? "" : " · no Breakdown.csv (optional)"}</span>`
+    `<b>${esc(c.case_id)}</b> <span class="muted">· ${c.videos_found} of ${c.videos.length} video${c.videos.length === 1 ? "" : "s"}${c.prepared ? " · clips made" : ""}</span>`
       + c.problems.map(x => `<div class="prob">${esc(x)}</div>`).join(""),
     `<span class="btns"><button data-open="case" data-case="${esc(c.case_id)}" title="Show this surgery's SDSC files">Show</button>`
       + `<button data-del="${esc(c.case_id)}" title="Take this surgery and its videos out of the app. Labels are kept.">🗑 Delete</button></span>`)).join("") + "</div>";
@@ -282,9 +283,15 @@ document.querySelectorAll("button[data-add]").forEach(b => b.onclick = async () 
   if (r && !r.message) say("");
   if (r && r.adding.running) watchAdd();
 });
+$("addFolder").onclick = async () => {
+  say("Choose the folder in the window that opens. If you do not see it, look behind the browser.");
+  const r = await post("/api/add_folder", {});
+  if (r && !r.message) say("");
+  if (r && r.adding.running) watchAdd();
+};
 async function watchAdd() {
   $("addBar").hidden = false;
-  document.querySelectorAll("button[data-add]").forEach(b => b.disabled = true);
+  document.querySelectorAll("button[data-add], button[data-add-folder]").forEach(b => b.disabled = true);
   let a = null;
   while (true) {
     a = await api("/api/add").catch(() => null);
@@ -296,7 +303,7 @@ async function watchAdd() {
     await new Promise(r => setTimeout(r, 500));
   }
   $("addBar").hidden = true;
-  document.querySelectorAll("button[data-add]").forEach(b => b.disabled = false);
+  document.querySelectorAll("button[data-add], button[data-add-folder]").forEach(b => b.disabled = false);
   await refresh();
   if (a && a.error) say(a.error, "bad"); else if (a && a.message) say(a.message, "ok");
 }
