@@ -4,19 +4,20 @@ The page cannot read a local file's path, and uploading a 20 GB video through th
 So the server shows the operating system's own file dialog, then hard-links each chosen file into the data folder
 (instant and no extra disk space when on the same disk) or copies it.
 """
+import csv
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+from . import discover
+
 KINDS = {
     # kind: (dialog title, required file-name ending, Windows filter, several files)
     "video": ("Choose the surgery videos (.mp4)", ".mp4", "MP4 video (*.mp4)|*.mp4", True),
     "boxes": ("Choose the SDSC file ending in ToolBoundingBoxes.csv", "ToolBoundingBoxes.csv",
               "SDSC ToolBoundingBoxes (*ToolBoundingBoxes.csv)|*ToolBoundingBoxes.csv", True),
-    "phases": ("Choose the SDSC file ending in Breakdown.csv", "Breakdown.csv",
-               "SDSC Breakdown (*Breakdown.csv)|*Breakdown.csv", True),
     "labels": ("Choose the label files you received (.jsonl)", ".jsonl", "Label file (*.jsonl)|*.jsonl", True),
 }
 
@@ -98,6 +99,67 @@ def check(cfg, kind, paths):
                              "Remove it there first if you want to replace it.")
         plan.append((src, dest))
     return plan
+
+
+def surgeries_dir(cfg):
+    return cfg.data_root / "surgeries"
+
+
+def check_folder(cfg, folder):
+    """Plans adding whole surgery folders, for example as downloaded from Box.
+
+    `folder` is one surgery folder (its SDSC ToolBoundingBoxes.csv and its videos) or a folder holding several.
+    Each surgery is placed in data/surgeries/<case>/, so videos with the same name in different surgeries stay
+    apart. Only the videos the CSV names are taken; other files (thumbnails, PDFs, videos the CSV leaves out
+    because they cannot be read) are skipped.
+
+    Returns ([(source, destination)], [case IDs]). Raises ValueError if there is nothing usable.
+    """
+    folder = Path(folder)
+    if not folder.is_dir():
+        raise ValueError(f"{folder} is not a folder.")
+    files = [p for p in folder.rglob("*") if p.is_file() and discover._visible(p, folder)]
+    boxes = sorted(p for p in files if p.name.endswith(discover.BOXES))
+    if not boxes:
+        raise ValueError(f"There is no SDSC file ending in {discover.BOXES} in {folder.name} or its subfolders. "
+                         "Choose the surgery folder that holds the videos and that file.")
+    homes = {p.parent for p in boxes}
+
+    def home(path):  # the SDSC folder a video belongs to: the closest one, as on the home page's list
+        return discover._owner(path, homes, folder) or (next(iter(homes)) if len(homes) == 1 else None)
+
+    plan, cases, seen = [], [], set()
+    for csv_path in boxes:
+        case = discover.case_id_for(csv_path.name)
+        cases.append(case)
+        try:
+            names = set(discover.video_names(csv_path))
+        except (OSError, ValueError, csv.Error) as err:
+            raise ValueError(f"Cannot read {csv_path.name}: {err}")
+        wanted = [csv_path]
+        phases = csv_path.with_name(csv_path.name[: -len(discover.BOXES)] + discover.PHASES)
+        if phases.is_file():
+            wanted.append(phases)
+        videos = {}
+        for p in files:
+            if p.suffix.lower() == ".mp4" and p.name in names and home(p) == csv_path.parent:
+                videos.setdefault(p.name, []).append(p)
+        for name, found in sorted(videos.items()):
+            if len(found) > 1:
+                raise ValueError(f"{name} is in more than one folder inside {csv_path.parent.name}. Keep only one.")
+            wanted.append(found[0])
+        for src in wanted:
+            dest = surgeries_dir(cfg) / case / src.name
+            if dest in seen:
+                continue
+            seen.add(dest)
+            if dest.exists():
+                if dest.stat().st_size == src.stat().st_size or os.path.samefile(dest, src):
+                    continue
+                raise ValueError(f"A different file named {src.name} is already in {dest.parent}. "
+                                 "Delete that surgery on the home page first if you want to replace it.")
+            plan.append((src, dest))
+    return plan, cases
 
 
 def place(src, dest, progress=None):

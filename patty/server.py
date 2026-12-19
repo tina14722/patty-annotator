@@ -187,7 +187,7 @@ class App:
 
         Returns a message, or None if the user cancelled. Copies that take a while continue in the background.
         """
-        if kind not in ("video", "boxes", "phases"):
+        if kind not in ("video", "boxes"):
             raise ValueError(f"Unknown file kind: {kind}")
         if self.add_state["running"]:
             raise ValueError("Still adding the previous files. Wait until that finishes.")
@@ -205,6 +205,28 @@ class App:
             return "These files are already there."
         self.add_state.update(running=True, file=None, fraction=0.0, error=None, message=None)
         threading.Thread(target=self._add, args=(plan,), daemon=True).start()
+        return None
+
+    def add_folder(self, folder=None):
+        """Shows a folder dialog (unless `folder` is given) and places the surgeries found in it, each with its
+        SDSC files and videos, in the data folder. Returns a message, or None (cancelled, or still copying)."""
+        if self.add_state["running"]:
+            raise ValueError("Still adding the previous files. Wait until that finishes.")
+        if folder is None:
+            if not self.dialog.acquire(blocking=False):
+                raise ValueError("A file dialog is already open. Look for it behind the browser window.")
+            try:
+                folder = picker.choose_folder("Choose a surgery folder (or a folder holding several)")
+            except picker.Cancelled:
+                return None
+            finally:
+                self.dialog.release()
+        plan, cases = picker.check_folder(self.cfg, folder)
+        what = f"{len(cases)} surger{'y' if len(cases) == 1 else 'ies'} ({', '.join(cases)})"
+        if not plan:
+            return f"{what}: these files are already there."
+        self.add_state.update(running=True, file=None, fraction=0.0, error=None, message=None)
+        threading.Thread(target=self._add, args=(plan, f"Added {what}."), daemon=True).start()
         return None
 
     def import_chosen(self):
@@ -301,14 +323,13 @@ class App:
         return (f"Deleted {case_id} from the app. Its files were moved to {dest} "
                 "(delete that folder to free the space). Its labels are kept.")
 
-    def _add(self, plan):
+    def _add(self, plan, done=None):
         st = self.add_state
         try:
             for i, (src, dest) in enumerate(plan):
                 st.update(file=src.name, fraction=i / len(plan))
                 picker.place(src, dest, lambda x: st.update(fraction=(i + x) / len(plan)))
-            names = ", ".join(src.name for src, _ in plan)
-            st["message"] = f"Added {names}."
+            st["message"] = done or f"Added {', '.join(src.name for src, _ in plan)}."
         except Exception as err:
             traceback.print_exc()
             st["error"] = f"Could not add {st['file']}: {err}"
@@ -410,7 +431,7 @@ def make_handler(app):
                 return
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
             url = urlparse(self.path)
-            if url.path in ("/api/reviewer", "/api/open", "/api/add", "/api/import", "/api/export",
+            if url.path in ("/api/reviewer", "/api/open", "/api/add", "/api/add_folder", "/api/import", "/api/export",
                             "/api/prepare", "/api/quit", "/api/remove_case",
                             "/api/remove_person", "/api/export_final"):
                 self._home_action(url.path, body)
@@ -460,6 +481,8 @@ def make_handler(app):
                     reveal(app.folder(body.get("kind"), body.get("case")))
                 elif path == "/api/add":
                     message = app.add_files(body.get("kind")) or ""
+                elif path == "/api/add_folder":
+                    message = app.add_folder() or ""
                 elif path == "/api/export":
                     message = app.export_chosen(bool(body.get("choose")))
                 elif path == "/api/import":

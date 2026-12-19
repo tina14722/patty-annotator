@@ -345,8 +345,7 @@ def test_add_files_links_or_copies_into_the_data_folder(tmp_path, monkeypatch):
     (outside / "v9.mp4").write_bytes(b"video")
     with pytest.raises(ValueError, match="ending in .mp4"):
         picker.check(cfg, "video", [outside / "Case_9-Surgery-Breakdown.csv"])
-    for kind, name in (("video", "v9.mp4"), ("boxes", "Case_9-Surgery-ToolBoundingBoxes.csv"),
-                       ("phases", "Case_9-Surgery-Breakdown.csv")):
+    for kind, name in (("video", "v9.mp4"), ("boxes", "Case_9-Surgery-ToolBoundingBoxes.csv")):
         for src, dest in picker.check(cfg, kind, [outside / name]):
             assert picker.place(src, dest) in ("linked", "copied")
     assert (cfg.videos_dir / "v9.mp4").read_bytes() == b"video"
@@ -364,6 +363,70 @@ def test_add_files_links_or_copies_into_the_data_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(picker.os, "link", no_link)
     assert picker.place(outside / "v9.mp4", dest, seen.append) == "copied"
     assert dest.read_bytes() == b"video" and seen[-1] == 1.0
+
+
+def test_whole_surgery_folders_are_added_and_same_video_names_stay_apart(tmp_path):
+    from patty import picker, workspace
+    cfg = make_cfg(tmp_path)
+    workspace.setup(cfg)
+    box = tmp_path / "download"
+    for i in (1, 2):  # two surgeries, as downloaded from Box: same video names, plus files the app does not need
+        surgery = box / f"Patient {i} long description"
+        _csvs(surgery, f"COTTON_{i}", ["Ch1_001_CH000_V.MP4", "Ch1_001_CH001_V.MP4"])
+        for v in ("Ch1_001_CH000_V.MP4", "Ch1_001_CH001_V.MP4", "Ch1_001_CH002_V.MP4"):  # CH002: broken, not in CSV
+            (surgery / v).write_bytes(f"video {i} {v}".encode())
+        (surgery / "Ch1_001_CH000_V_thumb.JPG").write_bytes(b"jpg")
+        (surgery / "TreatmentInfo.pdf").write_bytes(b"pdf")
+    plan, cases = picker.check_folder(cfg, box / "Patient 1 long description")
+    assert cases == ["cotton_1"] and len(plan) == 4  # CSV, Breakdown, 2 videos
+    plan, cases = picker.check_folder(cfg, box)
+    assert cases == ["cotton_1", "cotton_2"] and len(plan) == 8
+    assert all(dest.parent == picker.surgeries_dir(cfg) / dest.parent.name for _, dest in plan)
+    assert not any(src.suffix.lower() in (".jpg", ".pdf") or "CH002" in src.name for src, _ in plan)
+    for src, dest in plan:
+        picker.place(src, dest)
+    st = workspace.status(cfg)
+    assert st["ready"] == 2 and not st["unused_videos"]
+    for i in (1, 2):
+        video = cfg.case(f"cotton_{i}")["videos"][0]["path"]
+        assert Path(video).read_bytes().startswith(f"video {i}".encode())
+    assert picker.check_folder(cfg, box)[0] == []  # adding again changes nothing
+    one = tmp_path / "one"  # one surgery, CSV and videos in subfolders of their own
+    _csvs(one / "sdsc", "COTTON_3", ["v3.mp4"])
+    (one / "video").mkdir()
+    (one / "video" / "v3.mp4").write_bytes(b"v3")
+    assert [src.name for src, _ in picker.check_folder(cfg, one)[0]][-1] == "v3.mp4"
+    with pytest.raises(ValueError, match="no SDSC file"):
+        picker.check_folder(cfg, one / "video")
+
+
+def test_the_add_surgery_folder_button_works_through_the_server(tmp_path, monkeypatch):
+    import threading
+    import time
+    import urllib.request
+    from patty import picker, server, workspace
+    cfg = make_cfg(tmp_path)
+    workspace.setup(cfg)
+    surgery = tmp_path / "download" / "COTTON_5 folder"
+    _csvs(surgery, "COTTON_5", ["v5.mp4"])
+    (surgery / "v5.mp4").write_bytes(b"v5")
+    monkeypatch.setattr(picker, "choose_folder", lambda title: surgery)
+    app = server.App(cfg)
+    httpd = server.Server(("127.0.0.1", 0), server.make_handler(app))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{httpd.server_address[1]}"
+        req = urllib.request.Request(url + "/api/add_folder", data=b"{}", headers={"Content-Type": "application/json"})
+        json.loads(urllib.request.urlopen(req).read())
+        for _ in range(50):
+            state = json.loads(urllib.request.urlopen(url + "/api/add").read())
+            if not state["running"]:
+                break
+            time.sleep(0.1)
+        assert state["message"] == "Added 1 surgery (cotton_5)." and not state["error"]
+        assert workspace.status(cfg)["ready"] == 1
+    finally:
+        httpd.shutdown()
 
 
 def test_a_saved_event_can_get_a_note_later(log):
